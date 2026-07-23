@@ -22,11 +22,14 @@ This is the **TanStack Start web app** (not Expo / React Native Web).
 
 1. In Render: **New → Blueprint** → select [El-idn/FreBob](https://github.com/El-idn/FreBob).
 2. Creates `frebob-web` with Root Directory `web`, `NITRO_PRESET=render_com`.
-3. Set these env vars in the dashboard (sync: false in yaml):
+3. Env secrets come from your **existing Environment Group** (`fromGroup: frebob` in `render.yaml`).  
+   If your group has a different name, change that line to match.  
+   The group should include at least:
    - `VITE_SUPABASE_URL`
    - `VITE_SUPABASE_PUBLISHABLE_KEY`
    - `SUPABASE_URL`
-   - `SUPABASE_PUBLISHABLE_KEY`
+   - `SUPABASE_PUBLISHABLE_KEY`  
+   You can also attach the group in the dashboard: **Environment → Link Environment Group**.
 4. Deploy and open the Render URL.
 
 ### Option B — Manual Web Service

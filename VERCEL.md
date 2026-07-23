@@ -11,7 +11,7 @@ Use root [`render.yaml`](./render.yaml) (Blueprint) or create a Web Service with
 - **Root Directory:** `web`
 - **Build:** `npm install && npm run build`
 - **Start:** `npm start`
-- **Env:** `NITRO_PRESET=render_com`, `NODE_VERSION=20`, plus Supabase keys (see `web/README.md`)
+- **Env:** `NITRO_PRESET=render_com`, `NODE_VERSION=20`, plus link your **existing Environment Group** (see `fromGroup` in `render.yaml` / `web/README.md`)
 
 Do **not** leave Root Directory as `.` — that is the Expo app and will not serve the web UI.
 
