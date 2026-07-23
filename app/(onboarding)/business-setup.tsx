@@ -25,16 +25,16 @@ export default function BusinessSetupScreen() {
   const { isLarge } = useBreakpoint();
   const params = useLocalSearchParams<{ language?: string; category?: string }>();
   const completeOnboarding = useAppStore((s) => s.completeOnboarding);
-  const [name, setName] = useState('Chinedu Gadgets');
+  const [name, setName] = useState('');
   const initialCategory =
     params.category &&
     (BUSINESS_CATEGORIES as readonly string[]).includes(params.category)
       ? params.category
-      : 'Electronics';
+      : '';
   const [category, setCategory] = useState(initialCategory);
   const [categoryOpen, setCategoryOpen] = useState(false);
-  const [address, setAddress] = useState('Alaba, Lagos');
-  const [phone, setPhone] = useState('+234 801 000 0000');
+  const [address, setAddress] = useState('');
+  const [phone, setPhone] = useState('');
   const [currency, setCurrency] = useState('NGN');
   const [currencyOpen, setCurrencyOpen] = useState(false);
   const [whatsappAccess, setWhatsappAccess] = useState(false);

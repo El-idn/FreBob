@@ -1,0 +1,42 @@
+{
+  "cli": {
+    "version": ">= 16.0.0",
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://frebob-backend.onrender.com/v1",
+        "EXPO_PUBLIC_UI_PREVIEW": "0"
+      }
+    },
+    "preview": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://frebob-backend.onrender.com/v1",
+        "EXPO_PUBLIC_UI_PREVIEW": "0"
+      }
+    },
+    "production": {
+      "autoIncrement": true,
+      "android": {
+        "buildType": "app-bundle"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://frebob-backend.onrender.com/v1",
+        "EXPO_PUBLIC_UI_PREVIEW": "0"
+      }
+    }
+  },
+  "submit": {
+    "production": {}
+  }
+}

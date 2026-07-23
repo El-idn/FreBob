@@ -39,7 +39,7 @@ export function AuthForm({ mode }: { mode: Mode }) {
   const isSignup = mode === 'signup';
   const supabaseOn = isSupabaseAuthEnabled();
 
-  const [name, setName] = useState(isSignup ? '' : '');
+  const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -53,7 +53,7 @@ export function AuthForm({ mode }: { mode: Mode }) {
   }
 
   function previewOnboarding() {
-    // Soft auth so onboarding screens are reachable without a real session
+    // UI preview only — soft auth so onboarding screens are reachable
     signInLocal('preview@frebob.local', 'UI Preview');
     router.replace('/(onboarding)/welcome');
   }
@@ -82,7 +82,15 @@ export function AuthForm({ mode }: { mode: Mode }) {
     setLoading(true);
     try {
       if (!supabaseOn) {
-        signInLocal(email.trim(), isSignup ? name.trim() : undefined);
+        setError(
+          'Supabase is not configured. Add EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY, or use Explore Demo.',
+        );
+        return;
+      }
+      if (!isApiEnabled()) {
+        setError(
+          'FreBob API is not configured. Set EXPO_PUBLIC_API_URL to your Render backend (…/v1), or use Explore Demo.',
+        );
         return;
       }
 
@@ -101,34 +109,21 @@ export function AuthForm({ mode }: { mode: Mode }) {
         name: session.name,
       });
 
-      if (isApiEnabled()) {
-        try {
-          const profile = await apiBootstrapProfile({ name: session.name });
-          applyAuthProfile({
-            user: profile.user,
-            business: profile.businesses[0] ?? null,
-            hasOnboarded: profile.businesses.length > 0,
-          });
-          if (profile.businesses.length > 0) {
-            try {
-              await syncFromApi();
-            } catch {
-              // offline / empty — still proceed
-            }
+      try {
+        const profile = await apiBootstrapProfile({ name: session.name });
+        applyAuthProfile({
+          user: profile.user,
+          business: profile.businesses[0] ?? null,
+          hasOnboarded: profile.businesses.length > 0,
+        });
+        if (profile.businesses.length > 0) {
+          try {
+            await syncFromApi();
+          } catch {
+            // offline / empty — still proceed; dashboard will retry sync
           }
-        } catch {
-          applyAuthProfile({
-            user: {
-              id: session.userId,
-              email: session.email,
-              name: session.name,
-              language: 'en',
-            },
-            business: null,
-            hasOnboarded: false,
-          });
         }
-      } else {
+      } catch (bootErr) {
         applyAuthProfile({
           user: {
             id: session.userId,
@@ -139,6 +134,11 @@ export function AuthForm({ mode }: { mode: Mode }) {
           business: null,
           hasOnboarded: false,
         });
+        setInfo(
+          bootErr instanceof Error
+            ? `Signed in. Finish setup when the API is reachable (${bootErr.message}).`
+            : 'Signed in. Finish business setup to continue.',
+        );
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Authentication failed';
@@ -194,8 +194,13 @@ export function AuthForm({ mode }: { mode: Mode }) {
 
           {!supabaseOn ? (
             <Text style={styles.warn}>
-              Supabase is not configured — using local demo sign-in. Add
-              EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY for real auth.
+              Supabase is not configured. Add EXPO_PUBLIC_SUPABASE_URL and
+              EXPO_PUBLIC_SUPABASE_ANON_KEY for real accounts, or use Explore Demo below.
+            </Text>
+          ) : !isApiEnabled() ? (
+            <Text style={styles.warn}>
+              FreBob API URL is missing. Set EXPO_PUBLIC_API_URL to your Render backend, or use
+              Explore Demo below.
             </Text>
           ) : null}
 
@@ -252,7 +257,14 @@ export function AuthForm({ mode }: { mode: Mode }) {
             <View style={styles.line} />
           </View>
 
-          <Button title="Explore Demo" variant="secondary" onPress={enterDemo} />
+          <Button
+            title="Explore Demo"
+            variant="secondary"
+            onPress={() => {
+              enterDemo();
+              router.replace('/(app)/dashboard');
+            }}
+          />
           <Text style={styles.demoHint}>
             Try FreBob with a sample Nigerian business — no account required.
           </Text>

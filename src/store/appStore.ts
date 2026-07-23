@@ -446,6 +446,12 @@ export const useAppStore = create<SessionState>()(
         const useRemote =
           isApiEnabled() && Boolean(token) && !state.demoMode;
 
+        if (!state.demoMode && (!isApiEnabled() || !token)) {
+          throw new Error(
+            'Sign in with Supabase and set EXPO_PUBLIC_API_URL to create a real business. Or use Explore Demo from the login screen.',
+          );
+        }
+
         if (useRemote) {
           const starter = extras?.starterProducts?.trim();
           const parsed = starter ? parseStarterProducts(starter) : [];
@@ -456,6 +462,7 @@ export const useAppStore = create<SessionState>()(
             phone: business.phone,
             currency: business.currency || 'NGN',
             preferredLanguage: language,
+            whatsappAccessEnabled: extras?.whatsappAccessEnabled ?? true,
             starterProducts: parsed.length ? parsed : undefined,
             inventoryNotes: extras?.inventoryNotes,
           });
@@ -485,6 +492,7 @@ export const useAppStore = create<SessionState>()(
           return;
         }
 
+        // Demo / offline onboarding only (Explore Demo + UI preview)
         const nextBusiness: Business = {
           ...DEMO_BUSINESS,
           ...state.business,
@@ -1280,28 +1288,40 @@ export const useAppStore = create<SessionState>()(
     {
       name: 'frebob-demo-store',
       storage: createJSONStorage(() => AsyncStorage),
-      partialize: (state) => ({
-        isAuthenticated: state.isAuthenticated,
-        hasOnboarded: state.hasOnboarded,
-        demoMode: state.demoMode,
-        user: state.user,
-        business: state.business,
-        products: state.products,
-        customers: state.customers,
-        orders: state.orders,
-        payments: state.payments,
-        inventoryEvents: state.inventoryEvents,
-        chatMessages: state.chatMessages,
-        chatThreads: state.chatThreads,
-        activeThreadId: state.activeThreadId,
-        scans: state.scans,
-        memories: state.memories,
-        conversations: state.conversations,
-        notifications: state.notifications,
-        dismissedNotificationIds: state.dismissedNotificationIds,
-        language: state.language,
-      }),
+      // Demo sessions are not persisted — cold start restores Supabase or shows login.
+      partialize: (state) => {
+        if (state.demoMode) {
+          return {
+            language: state.language,
+            dismissedNotificationIds: state.dismissedNotificationIds,
+          };
+        }
+        return {
+          isAuthenticated: state.isAuthenticated,
+          hasOnboarded: state.hasOnboarded,
+          user: state.user,
+          business: state.business,
+          products: state.products,
+          customers: state.customers,
+          orders: state.orders,
+          payments: state.payments,
+          inventoryEvents: state.inventoryEvents,
+          chatMessages: state.chatMessages,
+          chatThreads: state.chatThreads,
+          activeThreadId: state.activeThreadId,
+          scans: state.scans,
+          memories: state.memories,
+          conversations: state.conversations,
+          notifications: state.notifications,
+          dismissedNotificationIds: state.dismissedNotificationIds,
+          language: state.language,
+        };
+      },
       onRehydrateStorage: () => (state) => {
+        // Drop stale demo flags from older app versions so real session restore can run.
+        if (state?.demoMode) {
+          state.clearAuthLocal();
+        }
         state?.setHydrated(true);
       },
     },

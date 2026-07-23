@@ -173,6 +173,7 @@ export async function apiCreateBusiness(input: {
   phone?: string;
   currency?: string;
   preferredLanguage?: LanguageCode;
+  whatsappAccessEnabled?: boolean;
   starterProducts?: Array<{ name: string; unitPrice: number; available: number }>;
   inventoryNotes?: string;
 }): Promise<{ user: User; business: Business }> {

@@ -48,8 +48,10 @@ function AuthGate({ children }: { children: ReactNode }) {
     let cancelled = false;
 
     async function restoreSession() {
-      const demoMode = useAppStore.getState().demoMode;
-      if (demoMode) return;
+      // Stale persisted demo from older builds — clear so Supabase can restore.
+      if (useAppStore.getState().demoMode) {
+        clearAuthLocal();
+      }
 
       const info = await getSessionInfo();
       if (cancelled) return;

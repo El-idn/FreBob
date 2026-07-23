@@ -62,8 +62,6 @@ function Sidebar() {
   const pathname = usePathname();
   const router = useRouter();
   const startTour = useAppStore((s) => s.startTour);
-  const enterDemo = useAppStore((s) => s.enterDemo);
-  const demoMode = useAppStore((s) => s.demoMode);
 
   return (
     <View style={styles.sidebar}>
@@ -97,17 +95,6 @@ function Sidebar() {
           <Ionicons name="play-circle-outline" size={16} color={colors.textMuted} />
           <Text style={styles.sideLinkText}>Start Product Tour</Text>
         </Pressable>
-        {!demoMode ? (
-          <Pressable
-            style={styles.sideLink}
-            onPress={() => {
-              enterDemo();
-              router.replace('/(app)/dashboard');
-            }}>
-            <Ionicons name="sparkles-outline" size={16} color={colors.textMuted} />
-            <Text style={styles.sideLinkText}>Enter Demo</Text>
-          </Pressable>
-        ) : null}
         <Pressable
           style={styles.sideLink}
           onPress={() => Linking.openURL('mailto:support@frebob.app')}>

@@ -9,6 +9,7 @@
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
+      "bundleIdentifier": "com.frebob.app",
       "infoPlist": {
         "NSCameraUsageDescription": "FreBob uses the camera to scan receipts for review.",
         "NSPhotoLibraryUsageDescription": "FreBob uses your photos to import receipt images.",
@@ -16,6 +17,7 @@
       }
     },
     "android": {
+      "package": "com.frebob.app",
       "adaptiveIcon": {
         "backgroundColor": "#4B1FA6",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

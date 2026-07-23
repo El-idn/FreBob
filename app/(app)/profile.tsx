@@ -7,9 +7,7 @@ import {
   EnterFade,
   KpiPill,
   KpiPillRow,
-  ListRow,
   PageCanvas,
-  Panel,
   SectionLabel,
   StatusBadge,
   SurfaceHeader,
@@ -20,6 +18,14 @@ import { showAlert } from '@/src/lib/alert';
 import { useAppStore } from '@/src/store/appStore';
 import { colors, radii, spacing, typography } from '@/src/theme';
 
+type SetupItem = {
+  key: string;
+  title: string;
+  hint: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  done: boolean;
+};
+
 export default function ProfileScreen() {
   const user = useAppStore((s) => s.user);
   const business = useAppStore((s) => s.business);
@@ -27,8 +33,6 @@ export default function ProfileScreen() {
   const customers = useAppStore((s) => s.customers);
   const products = useAppStore((s) => s.products);
   const signOut = useAppStore((s) => s.signOut);
-  const enterDemo = useAppStore((s) => s.enterDemo);
-  const demoMode = useAppStore((s) => s.demoMode);
 
   const firstName = user?.name?.split(' ')[0] ?? 'You';
   const initials = firstName.slice(0, 1).toUpperCase();
@@ -36,6 +40,44 @@ export default function ProfileScreen() {
     () => orders.filter((o) => o.orderStatus !== 'cancelled').reduce((s, o) => s + o.total, 0),
     [orders],
   );
+
+  const setupItems: SetupItem[] = useMemo(
+    () => [
+      {
+        key: 'details',
+        title: 'Business details',
+        hint: 'Name, category, and location on file',
+        icon: 'storefront-outline',
+        done: Boolean(business?.name),
+      },
+      {
+        key: 'products',
+        title: 'Initial products added',
+        hint: 'At least one product in inventory',
+        icon: 'cube-outline',
+        done: products.length > 0,
+      },
+      {
+        key: 'payments',
+        title: 'Payment channels',
+        hint: 'Cash, transfer, or POS preferences',
+        icon: 'card-outline',
+        done: false,
+      },
+      {
+        key: 'team',
+        title: 'Team members invited',
+        hint: 'Invite staff when you are ready',
+        icon: 'people-outline',
+        done: false,
+      },
+    ],
+    [business?.name, products.length],
+  );
+
+  const doneCount = setupItems.filter((i) => i.done).length;
+  const setupComplete = doneCount === setupItems.length;
+  const progress = doneCount / setupItems.length;
 
   return (
     <PageCanvas>
@@ -95,46 +137,78 @@ export default function ProfileScreen() {
       </Enter>
 
       <Enter delay={120}>
-        <SectionLabel>Business setup</SectionLabel>
-        <Panel padded={false}>
-          <ListRow
-            title="Business details"
-            right={<StatusBadge tone={business?.name ? 'success' : 'neutral'}>{business?.name ? 'Done' : 'Pending'}</StatusBadge>}
-          />
-          <ListRow
-            title="Initial products added"
-            right={
-              <StatusBadge tone={products.length > 0 ? 'success' : 'neutral'}>
-                {products.length > 0 ? 'Done' : 'Pending'}
-              </StatusBadge>
-            }
-          />
-          <ListRow
-            title="Payment channels"
-            right={<StatusBadge tone="neutral">Pending</StatusBadge>}
-          />
-          <ListRow
-            title="Team members invited"
-            right={<StatusBadge tone="neutral">Pending</StatusBadge>}
-            last
-          />
-        </Panel>
+        <View style={styles.setupCard}>
+          <View style={styles.setupHeader}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.setupTitle}>Business setup</Text>
+              <Text style={styles.setupProgress}>
+                {setupComplete
+                  ? 'All steps complete'
+                  : `${doneCount} of ${setupItems.length} complete`}
+              </Text>
+            </View>
+            {setupComplete ? (
+              <View style={styles.completeBadge}>
+                <Ionicons name="checkmark-circle" size={16} color={colors.success} />
+                <Text style={styles.completeBadgeText}>Ready</Text>
+              </View>
+            ) : (
+              <Text style={styles.setupPct}>{Math.round(progress * 100)}%</Text>
+            )}
+          </View>
+
+          <View style={styles.progressTrack}>
+            <View style={[styles.progressFill, { width: `${Math.max(progress * 100, 4)}%` }]} />
+          </View>
+
+          <View style={styles.setupList}>
+            {setupItems.map((item, index) => (
+              <View
+                key={item.key}
+                style={[
+                  styles.setupRow,
+                  index === setupItems.length - 1 && styles.setupRowLast,
+                  item.done && styles.setupRowDone,
+                ]}>
+                <View style={[styles.setupIcon, item.done ? styles.setupIconDone : styles.setupIconPending]}>
+                  <Ionicons
+                    name={item.icon}
+                    size={18}
+                    color={item.done ? colors.success : colors.primary}
+                  />
+                </View>
+                <View style={styles.setupBody}>
+                  <Text style={[styles.setupItemTitle, item.done && styles.setupItemTitleDone]}>
+                    {item.title}
+                  </Text>
+                  <Text style={styles.setupHint}>{item.hint}</Text>
+                </View>
+                {item.done ? (
+                  <Ionicons name="checkmark-circle" size={22} color={colors.success} />
+                ) : (
+                  <View style={styles.pendingRing} />
+                )}
+              </View>
+            ))}
+          </View>
+
+          {setupComplete ? (
+            <View style={styles.setupFooter}>
+              <Ionicons name="sparkles-outline" size={16} color={colors.primary} />
+              <Text style={styles.setupFooterText}>Setup complete — your FreBob profile is ready.</Text>
+            </View>
+          ) : (
+            <Pressable
+              style={({ pressed }) => [styles.continueBtn, pressed && { opacity: 0.88 }]}
+              onPress={() => router.push('/(app)/settings.business')}>
+              <Text style={styles.continueBtnText}>Continue setup</Text>
+              <Ionicons name="arrow-forward" size={16} color={colors.primary} />
+            </Pressable>
+          )}
+        </View>
       </Enter>
 
       <Enter delay={160}>
-        {!demoMode ? (
-          <Button
-            title="Explore Demo Business"
-            variant="secondary"
-            onPress={() => {
-              enterDemo();
-              router.replace('/(app)/dashboard');
-            }}
-          />
-        ) : null}
-        <View style={{ height: spacing.sm }} />
-        <Button title="Open settings" variant="outline" onPress={() => router.push('/(app)/settings')} />
-        <View style={{ height: spacing.sm }} />
         <Button title="Log out" variant="ghost" onPress={signOut} />
       </Enter>
     </PageCanvas>
@@ -193,4 +267,149 @@ const styles = StyleSheet.create({
   biz: { ...typography.caption, marginTop: 2 },
   contact: { marginTop: 6, gap: 2 },
   contactItem: { ...typography.caption, color: colors.textMuted },
+
+  setupCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radii.xl,
+    borderWidth: 1.5,
+    borderColor: 'rgba(75, 31, 166, 0.2)',
+    padding: spacing.md,
+    gap: spacing.md,
+    shadowColor: colors.primary,
+    shadowOpacity: 0.12,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 4,
+  },
+  setupHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  setupTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: colors.primary,
+    letterSpacing: -0.3,
+  },
+  setupProgress: {
+    ...typography.caption,
+    color: colors.textMuted,
+    marginTop: 2,
+  },
+  setupPct: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: colors.primary,
+  },
+  completeBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(47, 158, 109, 0.12)',
+    borderRadius: radii.full,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderWidth: 1,
+    borderColor: 'rgba(47, 158, 109, 0.28)',
+  },
+  completeBadgeText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.success,
+  },
+  progressTrack: {
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: 'rgba(75, 31, 166, 0.1)',
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: 3,
+    backgroundColor: colors.primary,
+  },
+  setupList: {
+    gap: 0,
+  },
+  setupRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: 'rgba(75, 31, 166, 0.12)',
+  },
+  setupRowLast: { borderBottomWidth: 0, paddingBottom: 2 },
+  setupRowDone: { opacity: 0.72 },
+  setupIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+  },
+  setupIconPending: {
+    backgroundColor: colors.secondary,
+    borderColor: 'rgba(75, 31, 166, 0.2)',
+  },
+  setupIconDone: {
+    backgroundColor: 'rgba(47, 158, 109, 0.1)',
+    borderColor: 'rgba(47, 158, 109, 0.28)',
+  },
+  setupBody: { flex: 1, minWidth: 0, gap: 2 },
+  setupItemTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  setupItemTitleDone: {
+    color: colors.textMuted,
+  },
+  setupHint: {
+    ...typography.caption,
+    color: colors.textSubtle,
+  },
+  pendingRing: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 2,
+    borderColor: 'rgba(75, 31, 166, 0.28)',
+  },
+  continueBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 12,
+    borderRadius: radii.full,
+    borderWidth: 1.5,
+    borderColor: 'rgba(75, 31, 166, 0.28)',
+    backgroundColor: colors.secondary,
+  },
+  continueBtnText: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: colors.primary,
+  },
+  setupFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: radii.md,
+    backgroundColor: colors.secondary,
+    borderWidth: 1,
+    borderColor: 'rgba(75, 31, 166, 0.14)',
+  },
+  setupFooterText: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.primary,
+  },
 });

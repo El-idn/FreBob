@@ -24,15 +24,15 @@ When set, Capture → Review → Approve hit the API (`X-Demo-Mode: 1`). Leave u
 
 ## Walkthrough
 
-1. **Splash** → FreBob branding, then sign in (`chinedu@frebob.demo` / any password) or **Explore Demo**.
-2. **Onboarding** → pick a language → business setup (phone, currency, optional starter products / inventory notes) → Open dashboard.
-3. **Home** → note seed metrics, notification badge from live low-stock / balances.
-4. **Capture** → WhatsApp simulation → **Samsung A15 partial payment** (flagship).
+1. **Splash** → FreBob branding → **Sign up / Sign in** (Supabase), or **Explore Demo** for sample data only.
+2. **Onboarding** (new accounts) → pick a language → business setup → opens dashboard after Render creates the business.
+3. **Home** → live metrics after sync (or seed metrics in Explore Demo).
+4. **Capture** → WhatsApp simulation → **Samsung A15 partial payment** (flagship demo sample).
 5. **Review** → original chat beside fields; confirm 2× A15, ₦370,000 / paid ₦200,000 / balance ₦170,000 → **Approve & save**.
 6. **Orders / Stock / Business Memory / Home** → reserved stock up, Ada balance ₦170,000, confirmed memory note created, notifications refresh.
 7. **Chat** → “Who still owes me?”, “How much money entered today?”, then “Wetin I sell pass today?” (language chips).
 8. **Capture → Scan receipt** → Camera, Gallery, or Demo extract → Review → Approve (scan converts only after approve).
-9. **Settings** → Reset demo data between rehearsals.
+9. **Settings** → Reset demo data between rehearsals (Explore Demo).
 
 ## Labels to call out
 
