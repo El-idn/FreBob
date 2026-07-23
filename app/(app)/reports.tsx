@@ -1,0 +1,317 @@
+import { router } from 'expo-router';
+import { useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  DashEmptyState,
+  Enter,
+  EnterFade,
+  KpiPill,
+  KpiPillRow,
+  ListRow,
+  PageCanvas,
+  Panel,
+  PeriodTabs,
+  SectionLabel,
+  SurfaceHeader,
+} from '@/src/components/dash';
+import { Button } from '@/src/components/ui/Button';
+import { formatNaira, isToday } from '@/src/lib/money';
+import { useAppStore } from '@/src/store/appStore';
+import { showAlert } from '@/src/lib/alert';
+import { colors, radii, spacing, typography } from '@/src/theme';
+
+type Tab =
+  | 'overview'
+  | 'sales'
+  | 'payments'
+  | 'orders'
+  | 'inventory'
+  | 'customers'
+  | 'ai';
+
+type Period = 'today' | 'week' | 'month';
+
+const TABS: { value: Tab; label: string }[] = [
+  { value: 'overview', label: 'Overview' },
+  { value: 'sales', label: 'Sales' },
+  { value: 'payments', label: 'Payments' },
+  { value: 'orders', label: 'Orders' },
+  { value: 'inventory', label: 'Inventory' },
+  { value: 'customers', label: 'Customers' },
+  { value: 'ai', label: 'AI Insights' },
+];
+
+export default function ReportsScreen() {
+  const orders = useAppStore((s) => s.orders);
+  const customers = useAppStore((s) => s.customers);
+  const products = useAppStore((s) => s.products);
+  const payments = useAppStore((s) => s.payments);
+  const [tab, setTab] = useState<Tab>('overview');
+  const [period, setPeriod] = useState<Period>('week');
+
+  const scoped = useMemo(() => {
+    return orders.filter((o) => {
+      if (o.orderStatus === 'cancelled') return false;
+      const t = new Date(o.createdAt).getTime();
+      if (period === 'today') return isToday(o.createdAt);
+      if (period === 'week') return t >= Date.now() - 7 * 86_400_000;
+      return t >= Date.now() - 30 * 86_400_000;
+    });
+  }, [orders, period]);
+
+  const sales = scoped.reduce((s, o) => s + o.total, 0);
+  const received = scoped.reduce((s, o) => s + o.amountPaid, 0);
+  const outstanding = customers.reduce((s, c) => s + c.balanceOwed, 0);
+  const productSales = new Map<string, number>();
+  for (const order of scoped) {
+    for (const item of order.items) {
+      productSales.set(item.productName, (productSales.get(item.productName) ?? 0) + item.quantity);
+    }
+  }
+  const top = [...productSales.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const hasData = orders.length > 0;
+  const lowStock = products.filter((p) => p.available <= p.lowStockThreshold);
+  const owedCustomers = customers.filter((c) => c.balanceOwed > 0);
+
+  return (
+    <PageCanvas>
+      <EnterFade>
+        <SurfaceHeader
+          brand
+          title="Reports"
+          subtitle="Understand your sales, payments, orders, customers and stock"
+          right={
+            <Button
+              title="Export"
+              variant="outline"
+              size="md"
+              onPress={() => showAlert('Export', 'Export coming in a later batch.')}
+            />
+          }
+        />
+      </EnterFade>
+
+      {!hasData ? (
+        <DashEmptyState
+          icon="bar-chart-outline"
+          title="No reports yet"
+          description="Reports build from orders and payments. Add your first record to see trends."
+          action={<Button title="Add record" onPress={() => router.push('/(app)/add-record')} />}
+        />
+      ) : (
+        <>
+          <Enter delay={40}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tabScroll}>
+              <View style={styles.tabRow}>
+                {TABS.map((t) => {
+                  const on = tab === t.value;
+                  return (
+                    <Pressable
+                      key={t.value}
+                      onPress={() => setTab(t.value)}
+                      style={[styles.tab, on && styles.tabOn]}>
+                      <Text style={[styles.tabText, on && styles.tabTextOn]}>{t.label}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </ScrollView>
+          </Enter>
+
+          <PeriodTabs
+            value={period}
+            onChange={setPeriod}
+            options={[
+              { value: 'today', label: 'Today' },
+              { value: 'week', label: 'This week' },
+              { value: 'month', label: '30 days' },
+            ]}
+          />
+
+          {(tab === 'overview' || tab === 'sales') && (
+            <>
+              <Enter delay={60}>
+                <KpiPillRow>
+                  <KpiPill label="Sales" value={formatNaira(sales)} />
+                  <KpiPill label="Received" value={formatNaira(received)} />
+                  <KpiPill label="Outstanding" value={formatNaira(outstanding)} accent />
+                  <KpiPill label="Orders" value={String(scoped.length)} />
+                </KpiPillRow>
+              </Enter>
+              <SectionLabel>Top products</SectionLabel>
+              <Panel padded={false}>
+                {top.length === 0 ? (
+                  <Text style={styles.muted}>No sales in this period.</Text>
+                ) : (
+                  top.map(([name, qty], i) => (
+                    <ListRow
+                      key={name}
+                      title={name}
+                      subtitle={`${qty} sold`}
+                      left={<Text style={styles.rank}>{i + 1}</Text>}
+                      last={i === top.length - 1}
+                    />
+                  ))
+                )}
+              </Panel>
+            </>
+          )}
+
+          {tab === 'payments' &&
+            (payments.length === 0 ? (
+              <DashEmptyState
+                icon="card-outline"
+                title="No payments yet"
+                description="Payments appear here after you approve a capture."
+              />
+            ) : (
+              <Panel padded={false}>
+                <View style={styles.panelHead}>
+                  <SectionLabel>Recent payments</SectionLabel>
+                </View>
+                {payments.slice(0, 8).map((p, i) => (
+                  <ListRow
+                    key={p.id}
+                    title={formatNaira(p.amount)}
+                    subtitle={`${p.method} · ${new Date(p.createdAt).toLocaleString()}`}
+                    last={i === Math.min(payments.length, 8) - 1}
+                  />
+                ))}
+              </Panel>
+            ))}
+
+          {tab === 'orders' &&
+            (scoped.length === 0 ? (
+              <DashEmptyState
+                icon="cart-outline"
+                title="No orders in this period"
+                description="Try a wider date range or add a new record."
+              />
+            ) : (
+              <Panel padded={false}>
+                {scoped.slice(0, 8).map((o, i) => (
+                  <ListRow
+                    key={o.id}
+                    title={o.customerName}
+                    subtitle={`${o.orderStatus} · ${formatNaira(o.total)}`}
+                    onPress={() =>
+                      router.push({ pathname: '/(app)/order/[id]', params: { id: o.id } })
+                    }
+                    last={i === Math.min(scoped.length, 8) - 1}
+                  />
+                ))}
+              </Panel>
+            ))}
+
+          {tab === 'inventory' && (
+            <Panel padded={false}>
+              <View style={styles.panelHead}>
+                <Text style={typography.body}>
+                  {products.length} products · {lowStock.length} need restock.
+                </Text>
+              </View>
+              {lowStock.length === 0 ? (
+                <Text style={styles.muted}>Stock levels look healthy.</Text>
+              ) : (
+                lowStock.map((p, i) => (
+                  <ListRow
+                    key={p.id}
+                    title={p.name}
+                    subtitle={`${p.available} left`}
+                    last={i === lowStock.length - 1}
+                  />
+                ))
+              )}
+            </Panel>
+          )}
+
+          {tab === 'customers' &&
+            (owedCustomers.length === 0 ? (
+              <DashEmptyState
+                icon="people-outline"
+                title="No outstanding balances"
+                description="Customers who owe money will show up here."
+              />
+            ) : (
+              <Panel padded={false}>
+                {owedCustomers.map((c, i) => (
+                  <ListRow
+                    key={c.id}
+                    title={c.name}
+                    right={
+                      <Text style={[typography.label, { color: colors.accentDark }]}>
+                        {formatNaira(c.balanceOwed)}
+                      </Text>
+                    }
+                    last={i === owedCustomers.length - 1}
+                  />
+                ))}
+              </Panel>
+            ))}
+
+          {tab === 'ai' && (
+            <Panel>
+              <SectionLabel>AI insights</SectionLabel>
+              <Text style={typography.body}>
+                Best seller this period: {top[0]?.[0] ?? '—'}. Outstanding customer balances total{' '}
+                {formatNaira(outstanding)}.
+                {lowStock.length
+                  ? ` ${lowStock.length} SKUs need restock attention.`
+                  : ' Stock levels look healthy.'}
+              </Text>
+              <Button
+                title="Ask Bob"
+                variant="secondary"
+                onPress={() => router.push('/(app)/ai-assistant')}
+              />
+            </Panel>
+          )}
+        </>
+      )}
+    </PageCanvas>
+  );
+}
+
+const styles = StyleSheet.create({
+  tabScroll: { maxHeight: 44 },
+  tabRow: { flexDirection: 'row', gap: 8 },
+  tab: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: radii.full,
+    backgroundColor: 'rgba(75, 31, 166, 0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(75, 31, 166, 0.12)',
+  },
+  tabOn: {
+    backgroundColor: colors.surface,
+    borderColor: 'rgba(75, 31, 166, 0.28)',
+    shadowColor: colors.primary,
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 1,
+  },
+  tabText: { fontSize: 13, fontWeight: '600', color: colors.textMuted },
+  tabTextOn: { color: colors.primary, fontWeight: '700' },
+  muted: {
+    ...typography.body,
+    color: colors.textMuted,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.sm,
+  },
+  panelHead: { paddingHorizontal: spacing.md, paddingTop: spacing.md },
+  rank: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    textAlign: 'center',
+    lineHeight: 28,
+    backgroundColor: colors.secondary,
+    color: colors.primary,
+    fontWeight: '800',
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(75, 31, 166, 0.14)',
+  },
+});

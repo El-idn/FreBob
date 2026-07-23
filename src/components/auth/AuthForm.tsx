@@ -1,0 +1,342 @@
+import { Link, useRouter } from 'expo-router';
+import { useState } from 'react';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import Animated, { FadeInDown } from 'react-native-reanimated';
+import { BobAvatar } from '@/src/components/brand/BobAvatar';
+import { Wordmark } from '@/src/components/brand/Wordmark';
+import { Button } from '@/src/components/ui/Button';
+import { Field } from '@/src/components/ui/Primitives';
+import { Screen } from '@/src/components/ui/Screen';
+import { useBreakpoint } from '@/src/hooks/useBreakpoint';
+import {
+  isSupabaseAuthEnabled,
+  signInWithEmail,
+  signUpWithEmail,
+} from '@/src/lib/auth';
+import { apiBootstrapProfile, isApiEnabled } from '@/src/lib/api';
+import { isUiPreview } from '@/src/lib/preview';
+import { useAppStore } from '@/src/store/appStore';
+import { AUTH_CARD_MAX, colors, radii, spacing, typography } from '@/src/theme';
+
+type Mode = 'signin' | 'signup';
+
+export function AuthForm({ mode }: { mode: Mode }) {
+  const router = useRouter();
+  const { isLarge } = useBreakpoint();
+  const applyAuthSession = useAppStore((s) => s.applyAuthSession);
+  const applyAuthProfile = useAppStore((s) => s.applyAuthProfile);
+  const enterDemo = useAppStore((s) => s.enterDemo);
+  const signInLocal = useAppStore((s) => s.signIn);
+  const syncFromApi = useAppStore((s) => s.syncFromApi);
+  const uiPreview = isUiPreview();
+
+  const isSignup = mode === 'signup';
+  const supabaseOn = isSupabaseAuthEnabled();
+
+  const [name, setName] = useState(isSignup ? '' : '');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+  const [info, setInfo] = useState<string | undefined>();
+
+  function openDemoApp() {
+    enterDemo();
+    router.replace('/(app)/dashboard');
+  }
+
+  function previewOnboarding() {
+    // Soft auth so onboarding screens are reachable without a real session
+    signInLocal('preview@frebob.local', 'UI Preview');
+    router.replace('/(onboarding)/welcome');
+  }
+
+  async function submit() {
+    setError(undefined);
+    setInfo(undefined);
+
+    if (!email.trim() || !/\S+@\S+\.\S+/.test(email)) {
+      setError('Enter a valid email');
+      return;
+    }
+    if (password.length < 6) {
+      setError('Password must be at least 6 characters');
+      return;
+    }
+    if (isSignup && !name.trim()) {
+      setError('Enter your name');
+      return;
+    }
+    if (isSignup && password !== confirm) {
+      setError('Passwords do not match');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      if (!supabaseOn) {
+        signInLocal(email.trim(), isSignup ? name.trim() : undefined);
+        return;
+      }
+
+      const session = isSignup
+        ? await signUpWithEmail({
+            email: email.trim(),
+            password,
+            name: name.trim(),
+          })
+        : await signInWithEmail({ email: email.trim(), password });
+
+      applyAuthSession({
+        accessToken: session.accessToken,
+        authUserId: session.userId,
+        email: session.email,
+        name: session.name,
+      });
+
+      if (isApiEnabled()) {
+        try {
+          const profile = await apiBootstrapProfile({ name: session.name });
+          applyAuthProfile({
+            user: profile.user,
+            business: profile.businesses[0] ?? null,
+            hasOnboarded: profile.businesses.length > 0,
+          });
+          if (profile.businesses.length > 0) {
+            try {
+              await syncFromApi();
+            } catch {
+              // offline / empty — still proceed
+            }
+          }
+        } catch {
+          applyAuthProfile({
+            user: {
+              id: session.userId,
+              email: session.email,
+              name: session.name,
+              language: 'en',
+            },
+            business: null,
+            hasOnboarded: false,
+          });
+        }
+      } else {
+        applyAuthProfile({
+          user: {
+            id: session.userId,
+            email: session.email,
+            name: session.name,
+            language: 'en',
+          },
+          business: null,
+          hasOnboarded: false,
+        });
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Authentication failed';
+      if (message.toLowerCase().includes('confirm')) {
+        setInfo(message);
+      } else {
+        setError(message);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <Screen>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={[styles.wrap, isLarge && styles.wrapLarge]}>
+        <View style={[styles.glow, styles.glowPurple]} />
+        <View style={[styles.glow, styles.glowOrange]} />
+
+        <View style={styles.brandRow}>
+          <BobAvatar size="sm" />
+          <View>
+            <Wordmark size={22} />
+            <Text style={styles.brandSub}>Smart Business Assistant for Every SME</Text>
+          </View>
+        </View>
+
+        <Animated.View
+          entering={FadeInDown.duration(420)}
+          style={[styles.card, isLarge && { maxWidth: AUTH_CARD_MAX, width: '100%' }]}>
+          <Text style={styles.heading}>
+            {isSignup ? 'Create your account' : 'Welcome back'}
+          </Text>
+          <Text style={styles.sub}>
+            {isSignup
+              ? 'Sign up with email and password to manage your business securely.'
+              : 'Sign in with your FreBob email and password.'}
+          </Text>
+
+          {uiPreview ? (
+            <View style={styles.previewBox}>
+              <Text style={styles.previewTitle}>UI Preview mode</Text>
+              <Text style={styles.previewHint}>
+                Browse screens without a real account. Turn off EXPO_PUBLIC_UI_PREVIEW for normal
+                auth.
+              </Text>
+              <Button title="Open app (demo data)" variant="secondary" onPress={openDemoApp} />
+              <Button title="Preview onboarding" variant="ghost" onPress={previewOnboarding} />
+            </View>
+          ) : null}
+
+          {!supabaseOn ? (
+            <Text style={styles.warn}>
+              Supabase is not configured — using local demo sign-in. Add
+              EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY for real auth.
+            </Text>
+          ) : null}
+
+          {isSignup ? (
+            <Field
+              label="Your name"
+              value={name}
+              onChangeText={setName}
+              placeholder="e.g. Amaka Okoye"
+            />
+          ) : null}
+
+          <Field
+            label="Email address"
+            autoCapitalize="none"
+            keyboardType="email-address"
+            value={email}
+            onChangeText={setEmail}
+            placeholder="you@business.com"
+            error={!info ? error : undefined}
+          />
+
+          <Field
+            label="Password"
+            secureTextEntry
+            value={password}
+            onChangeText={setPassword}
+            placeholder="••••••••"
+            error={error && password.length > 0 ? error : undefined}
+          />
+
+          {isSignup ? (
+            <Field
+              label="Confirm password"
+              secureTextEntry
+              value={confirm}
+              onChangeText={setConfirm}
+              placeholder="••••••••"
+            />
+          ) : null}
+
+          {info ? <Text style={styles.info}>{info}</Text> : null}
+          {error && !info ? <Text style={styles.err}>{error}</Text> : null}
+
+          <Button
+            title={isSignup ? 'Create account' : 'Sign in'}
+            disabled={loading}
+            onPress={submit}
+          />
+
+          <View style={styles.divider}>
+            <View style={styles.line} />
+            <Text style={styles.or}>or</Text>
+            <View style={styles.line} />
+          </View>
+
+          <Button title="Explore Demo" variant="secondary" onPress={enterDemo} />
+          <Text style={styles.demoHint}>
+            Try FreBob with a sample Nigerian business — no account required.
+          </Text>
+        </Animated.View>
+
+        <Text style={styles.footer}>
+          {isSignup ? (
+            <>
+              Already have an account?{' '}
+              <Link href="/(auth)/login" style={styles.footerLink}>
+                Sign in
+              </Link>
+            </>
+          ) : (
+            <>
+              New to FreBob?{' '}
+              <Link href="/(auth)/signup" style={styles.footerLink}>
+                Create account
+              </Link>
+            </>
+          )}
+        </Text>
+        <Text style={styles.terms}>By continuing you agree to FreBob&apos;s Terms & Privacy.</Text>
+      </KeyboardAvoidingView>
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrap: { flexGrow: 1, justifyContent: 'center', gap: spacing.md, paddingVertical: spacing.lg },
+  wrapLarge: { alignItems: 'center' },
+  glow: { position: 'absolute', width: 220, height: 220, borderRadius: 110 },
+  glowPurple: { backgroundColor: 'rgba(90, 42, 191, 0.14)', top: 0, left: -40 },
+  glowOrange: { backgroundColor: 'rgba(247, 147, 30, 0.1)', top: 40, right: -60 },
+  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 12, alignSelf: 'center' },
+  brandSub: { ...typography.caption, marginTop: 2 },
+  card: {
+    backgroundColor: colors.surface,
+    borderRadius: radii.xxl,
+    borderWidth: 1.5,
+    borderColor: 'rgba(75, 31, 166, 0.22)',
+    padding: spacing.lg,
+    gap: spacing.md,
+    alignSelf: 'center',
+    width: '100%',
+    shadowColor: colors.primary,
+    shadowOpacity: 0.16,
+    shadowRadius: 20,
+    shadowOffset: { width: 0, height: 10 },
+    elevation: 6,
+  },
+  heading: {
+    fontSize: 24,
+    fontWeight: '800',
+    color: colors.primary,
+    letterSpacing: -0.4,
+  },
+  sub: { ...typography.body, color: colors.textMuted },
+  previewBox: {
+    gap: spacing.sm,
+    padding: spacing.md,
+    borderRadius: radii.md,
+    backgroundColor: 'rgba(75,31,166,0.06)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(75, 31, 166, 0.18)',
+  },
+  previewTitle: { fontSize: 13, fontWeight: '800', color: colors.primary },
+  previewHint: { ...typography.caption, color: colors.textMuted, marginBottom: 4 },
+  warn: {
+    ...typography.caption,
+    color: '#8A4B00',
+    backgroundColor: colors.accentLight,
+    padding: spacing.sm,
+    borderRadius: radii.sm,
+    borderWidth: 1,
+    borderColor: 'rgba(247, 147, 30, 0.35)',
+  },
+  info: { ...typography.caption, color: colors.success },
+  err: { ...typography.caption, color: colors.danger },
+  divider: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  line: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: 'rgba(75, 31, 166, 0.16)' },
+  or: { color: colors.textSubtle, fontSize: 11, fontWeight: '700', textTransform: 'uppercase' },
+  demoHint: { ...typography.caption, textAlign: 'center', marginTop: -4 },
+  footer: { textAlign: 'center', color: colors.textMuted, fontSize: 14 },
+  footerLink: { color: colors.primary, fontWeight: '700' },
+  terms: { textAlign: 'center', color: colors.textSubtle, fontSize: 12 },
+});

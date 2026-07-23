@@ -1,0 +1,1309 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { create } from 'zustand';
+import { createJSONStorage, persist } from 'zustand/middleware';
+import { DEMO_BUSINESS, DEMO_USER, SEED_CUSTOMERS, SEED_ORDERS, SEED_PRODUCTS } from '@/src/data/seed';
+import { DEMO_MEMORIES, SEED_SYSTEM_NOTIFICATIONS } from '@/src/data/demoUi';
+import { apiAddProduct, apiApprove, apiCancelOrder, apiChat, apiCreateBusiness, apiFetchBusinessBundle, apiRecordPayment, apiReject, apiUpdateBusiness, isApiEnabled } from '@/src/lib/api';
+import { getAccessToken, signOutRemote } from '@/src/lib/auth';
+import { isToday, uid } from '@/src/lib/money';
+import type {
+  AppNotification,
+  ApprovedConversation,
+  Business,
+  ChatMessage,
+  ChatThread,
+  Customer,
+  InventoryEvent,
+  LanguageCode,
+  MemoryNote,
+  Order,
+  Payment,
+  PendingExtraction,
+  Product,
+  ScanRecord,
+  User,
+} from '@/src/types';
+
+const WELCOME_MSG = (): ChatMessage => ({
+  id: uid('chat'),
+  role: 'assistant',
+  text: 'How far? Ask me about today’s sales, who still dey owe you, or wetin dey low for stock.',
+  language: 'pcm',
+  createdAt: new Date().toISOString(),
+});
+
+type OnboardingExtras = {
+  starterProducts?: string;
+  inventoryNotes?: string;
+  whatsappAccessEnabled?: boolean;
+};
+
+type SessionState = {
+  hydrated: boolean;
+  isAuthenticated: boolean;
+  hasOnboarded: boolean;
+  demoMode: boolean;
+  tourStep: number | null;
+  user: User | null;
+  business: Business | null;
+  products: Product[];
+  customers: Customer[];
+  orders: Order[];
+  payments: Payment[];
+  inventoryEvents: InventoryEvent[];
+  pendingExtraction: PendingExtraction | null;
+  chatThreads: ChatThread[];
+  activeThreadId: string;
+  chatMessages: ChatMessage[];
+  scans: ScanRecord[];
+  memories: MemoryNote[];
+  conversations: ApprovedConversation[];
+  notifications: AppNotification[];
+  dismissedNotificationIds: string[];
+  language: LanguageCode;
+
+  setHydrated: (value: boolean) => void;
+  applyAuthSession: (input: {
+    accessToken: string;
+    authUserId: string;
+    email: string;
+    name: string;
+  }) => void;
+  applyAuthProfile: (input: {
+    user: User;
+    business?: Business | null;
+    hasOnboarded?: boolean;
+  }) => void;
+  clearAuthLocal: () => void;
+  signIn: (email: string, name?: string, opts?: { demo?: boolean }) => void;
+  signOut: () => void;
+  enterDemo: () => void;
+  exitDemo: () => void;
+  startTour: () => void;
+  nextTourStep: () => void;
+  dismissTour: () => void;
+  completeOnboarding: (
+    business: Partial<Business>,
+    language: LanguageCode,
+    extras?: OnboardingExtras,
+  ) => Promise<void>;
+  updateBusiness: (
+    patch: Partial<Business>,
+    language?: LanguageCode,
+  ) => Promise<void>;
+  setLanguage: (language: LanguageCode) => void;
+  setPendingExtraction: (extraction: PendingExtraction | null) => void;
+  updatePendingFields: (fields: Partial<PendingExtraction['fields']>) => void;
+  approvePending: () => { ok: true; orderId: string } | { ok: false; reason: string };
+  commitPending: () => Promise<{ ok: true; orderId: string } | { ok: false; reason: string }>;
+  rejectPending: () => void;
+  rejectPendingAsync: () => Promise<void>;
+  syncFromApi: () => Promise<void>;
+  recordPayment: (
+    orderId: string,
+    amount: number,
+    method?: Payment['method'],
+  ) => Promise<{ ok: true } | { ok: false; reason: string }>;
+  cancelOrder: (
+    orderId: string,
+  ) => Promise<{ ok: true } | { ok: false; reason: string }>;
+  addScan: (scan: Omit<ScanRecord, 'id' | 'createdAt'>) => string;
+  markScanConverted: (scanId: string) => void;
+  markScanFailed: (scanId: string) => void;
+  addProduct: (input: {
+    name: string;
+    variant?: string;
+    unitPrice: number;
+    available: number;
+    lowStockThreshold?: number;
+  }) => Promise<{ ok: true; id: string } | { ok: false; reason: string }>;
+  addMemory: (note: Omit<MemoryNote, 'id' | 'createdAt'>) => string;
+  confirmMemory: (id: string) => void;
+  dismissMemory: (id: string) => void;
+  markNotificationRead: (id: string) => void;
+  markAllNotificationsRead: () => void;
+  dismissNotification: (id: string) => void;
+  refreshNotifications: () => void;
+  askChatbot: (
+    question: string,
+    opts?: {
+      replyLanguage?: LanguageCode;
+      originalText?: string;
+      source?: 'text' | 'voice';
+    },
+  ) => Promise<void>;
+  newChatThread: () => void;
+  selectChatThread: (threadId: string) => void;
+  deleteChatThread: (threadId: string) => void;
+  resetDemo: () => void;
+
+  metrics: () => {
+    salesToday: number;
+    moneyInToday: number;
+    balancesOwed: number;
+    ordersToday: number;
+    bestSeller: string;
+    lowStock: Product[];
+  };
+};
+
+function parseStarterProducts(text: string): Array<{ name: string; unitPrice: number; available: number }> {
+  return text
+    .split(/[\n,]+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 2)
+    .map((name) => ({ name, unitPrice: 10_000, available: 10 }));
+}
+
+function buildDerivedNotifications(input: {
+  products: Product[];
+  customers: Customer[];
+  orders: Order[];
+  dismissed: string[];
+  previous: AppNotification[];
+}): AppNotification[] {
+  const now = new Date().toISOString();
+  const dismissed = new Set(input.dismissed);
+  const prevById = new Map(input.previous.map((n) => [n.id, n]));
+  const built: AppNotification[] = [];
+
+  for (const p of input.products.filter((x) => x.available <= x.lowStockThreshold)) {
+    built.push({
+      id: `ns_${p.id}`,
+      kind: 'inventory',
+      title: 'Low stock alert',
+      body: `${p.name} has ${p.available} left (threshold ${p.lowStockThreshold}).`,
+      read: false,
+      href: '/(app)/inventory',
+      createdAt: now,
+    });
+  }
+
+  for (const c of input.customers.filter((x) => x.balanceOwed > 0)) {
+    built.push({
+      id: `nb_${c.id}`,
+      kind: 'payment',
+      title: 'Outstanding balance',
+      body: `${c.name} still owes ₦${c.balanceOwed.toLocaleString('en-NG')}.`,
+      read: false,
+      href: `/(app)/customers/${c.id}`,
+      createdAt: now,
+    });
+  }
+
+  for (const o of input.orders.filter(
+    (x) => x.paymentStatus !== 'paid' && x.orderStatus !== 'cancelled',
+  ).slice(0, 5)) {
+    built.push({
+      id: `no_${o.id}`,
+      kind: 'order',
+      title: 'Unpaid / partial order',
+      body: `${o.customerName} — ₦${o.balance.toLocaleString('en-NG')} balance on ${o.items[0]?.productName ?? 'order'}.`,
+      read: false,
+      href: `/(app)/order/${o.id}`,
+      createdAt: o.createdAt,
+    });
+  }
+
+  for (const tip of SEED_SYSTEM_NOTIFICATIONS) {
+    built.push(tip);
+  }
+
+  return built
+    .filter((n) => !dismissed.has(n.id))
+    .map((n) => ({
+      ...n,
+      read: prevById.get(n.id)?.read ?? n.read,
+      createdAt: prevById.get(n.id)?.createdAt ?? n.createdAt,
+    }));
+}
+
+function seedState() {
+  const welcome = WELCOME_MSG();
+  const threadId = uid('thread');
+  const products = SEED_PRODUCTS.map((p) => ({ ...p }));
+  const customers = SEED_CUSTOMERS.map((c) => ({ ...c }));
+  const orders = SEED_ORDERS.map((o) => ({ ...o }));
+  const memories = DEMO_MEMORIES.map((m) => ({ ...m }));
+  const notifications = buildDerivedNotifications({
+    products,
+    customers,
+    orders,
+    dismissed: [],
+    previous: [],
+  });
+
+  return {
+    products,
+    customers,
+    orders,
+    payments: [] as Payment[],
+    inventoryEvents: [
+      {
+        id: 'inv_seed_1',
+        productId: 'prod_a05',
+        productName: 'Samsung A05',
+        type: 'reserve' as const,
+        quantity: 1,
+        orderId: 'ord_seed_1',
+        createdAt: SEED_ORDERS[0]!.createdAt,
+      },
+    ],
+    pendingExtraction: null as PendingExtraction | null,
+    chatThreads: [
+      {
+        id: threadId,
+        title: 'New chat',
+        updatedAt: welcome.createdAt,
+        messages: [welcome],
+      },
+    ] as ChatThread[],
+    activeThreadId: threadId,
+    chatMessages: [welcome] as ChatMessage[],
+    scans: [
+      {
+        id: 'scan_seed_1',
+        title: 'Receipt — Alaba charger pack',
+        status: 'ready' as const,
+        createdAt: new Date(Date.now() - 3600_000).toISOString(),
+      },
+      {
+        id: 'scan_seed_2',
+        title: 'Invoice — Samsung accessories',
+        status: 'converted' as const,
+        createdAt: new Date(Date.now() - 86_400_000).toISOString(),
+      },
+    ],
+    memories,
+    conversations: [] as ApprovedConversation[],
+    notifications,
+    dismissedNotificationIds: [] as string[],
+  };
+}
+
+function emptyOperationalState() {
+  return {
+    products: [] as Product[],
+    customers: [] as Customer[],
+    orders: [] as Order[],
+    payments: [] as Payment[],
+    inventoryEvents: [] as InventoryEvent[],
+    memories: [] as MemoryNote[],
+    conversations: [] as ApprovedConversation[],
+    scans: [] as ScanRecord[],
+    notifications: [] as AppNotification[],
+    dismissedNotificationIds: [] as string[],
+    pendingExtraction: null as PendingExtraction | null,
+    chatMessages: [WELCOME_MSG()],
+  };
+}
+
+function syncNotifications(
+  set: (partial: Partial<SessionState> | ((s: SessionState) => Partial<SessionState>)) => void,
+  get: () => SessionState,
+) {
+  const state = get();
+  set({
+    notifications: buildDerivedNotifications({
+      products: state.products,
+      customers: state.customers,
+      orders: state.orders,
+      dismissed: state.dismissedNotificationIds,
+      previous: state.notifications,
+    }),
+  });
+}
+
+export const useAppStore = create<SessionState>()(
+  persist(
+    (set, get) => ({
+      hydrated: false,
+      isAuthenticated: false,
+      hasOnboarded: false,
+      demoMode: false,
+      tourStep: null,
+      user: null,
+      business: null,
+      language: 'en',
+      ...seedState(),
+
+      setHydrated: (value) => set({ hydrated: value }),
+
+      applyAuthSession: ({ authUserId, email, name }) =>
+        set({
+          isAuthenticated: true,
+          demoMode: false,
+          user: {
+            id: authUserId,
+            email,
+            name,
+            language: get().language || 'en',
+          },
+        }),
+
+      applyAuthProfile: ({ user, business, hasOnboarded }) => {
+        const onboarded =
+          hasOnboarded ?? Boolean(business?.id);
+        if (onboarded && business) {
+          set({
+            isAuthenticated: true,
+            demoMode: false,
+            hasOnboarded: true,
+            user,
+            business,
+            ...emptyOperationalState(),
+          });
+          return;
+        }
+        set({
+          isAuthenticated: true,
+          demoMode: false,
+          hasOnboarded: false,
+          user,
+          business: null,
+          ...emptyOperationalState(),
+        });
+      },
+
+      clearAuthLocal: () =>
+        set({
+          isAuthenticated: false,
+          hasOnboarded: false,
+          demoMode: false,
+          tourStep: null,
+          user: null,
+          business: null,
+          pendingExtraction: null,
+        }),
+
+      signIn: (email, name, opts) =>
+        set({
+          isAuthenticated: true,
+          demoMode: opts?.demo ?? false,
+          user: {
+            ...DEMO_USER,
+            email: email || DEMO_USER.email,
+            name: name || DEMO_USER.name,
+          },
+        }),
+
+      enterDemo: () => {
+        const seeded = seedState();
+        set({
+          isAuthenticated: true,
+          hasOnboarded: true,
+          demoMode: true,
+          user: { ...DEMO_USER },
+          business: { ...DEMO_BUSINESS },
+          language: 'en',
+          ...seeded,
+        });
+        if (isApiEnabled()) {
+          void get()
+            .syncFromApi()
+            .catch(() => {
+              /* keep local demo seed if API unreachable */
+            });
+        }
+      },
+
+      exitDemo: () =>
+        set({
+          demoMode: false,
+          isAuthenticated: false,
+          hasOnboarded: false,
+          user: null,
+          business: null,
+          pendingExtraction: null,
+          tourStep: null,
+        }),
+
+      startTour: () => set({ tourStep: 0 }),
+      nextTourStep: () =>
+        set((state) => {
+          if (state.tourStep === null) return state;
+          const next = state.tourStep + 1;
+          return { tourStep: next >= 5 ? null : next };
+        }),
+      dismissTour: () => set({ tourStep: null }),
+
+      signOut: () => {
+        void signOutRemote();
+        set({
+          isAuthenticated: false,
+          hasOnboarded: false,
+          demoMode: false,
+          tourStep: null,
+          user: null,
+          business: null,
+          pendingExtraction: null,
+        });
+      },
+
+      completeOnboarding: async (business, language, extras) => {
+        const state = get();
+        const token = await getAccessToken();
+        const useRemote =
+          isApiEnabled() && Boolean(token) && !state.demoMode;
+
+        if (useRemote) {
+          const starter = extras?.starterProducts?.trim();
+          const parsed = starter ? parseStarterProducts(starter) : [];
+          const created = await apiCreateBusiness({
+            name: (business.name || 'My business').trim(),
+            category: business.category,
+            location: business.location,
+            phone: business.phone,
+            currency: business.currency || 'NGN',
+            preferredLanguage: language,
+            starterProducts: parsed.length ? parsed : undefined,
+            inventoryNotes: extras?.inventoryNotes,
+          });
+          set({
+            hasOnboarded: true,
+            language,
+            demoMode: false,
+            user: created.user,
+            business: {
+              ...created.business,
+              whatsappAccessEnabled: extras?.whatsappAccessEnabled ?? true,
+            },
+            products: [],
+            customers: [],
+            orders: [],
+            payments: [],
+            inventoryEvents: [],
+            memories: [],
+            conversations: [],
+          });
+          try {
+            await get().syncFromApi();
+          } catch {
+            // Local empty business is still usable offline
+          }
+          syncNotifications(set, get);
+          return;
+        }
+
+        const nextBusiness: Business = {
+          ...DEMO_BUSINESS,
+          ...state.business,
+          ...business,
+          preferredLanguage: language,
+          currency: business.currency || state.business?.currency || DEMO_BUSINESS.currency,
+          phone: business.phone ?? state.business?.phone,
+          whatsappAccessEnabled: extras?.whatsappAccessEnabled ?? business.whatsappAccessEnabled,
+        };
+
+        let products = state.products;
+        const starter = extras?.starterProducts?.trim();
+        if (starter) {
+          const parsed = parseStarterProducts(starter);
+          const additions: Product[] = [];
+          for (const row of parsed) {
+            const exists = products.some(
+              (p) => p.name.toLowerCase() === row.name.toLowerCase(),
+            );
+            if (exists) continue;
+            additions.push({
+              id: uid('prod'),
+              name: row.name,
+              unitPrice: row.unitPrice,
+              available: row.available,
+              reserved: 0,
+              lowStockThreshold: 5,
+            });
+          }
+          if (additions.length) products = [...additions, ...products];
+        }
+
+        let memories = state.memories;
+        const notes = extras?.inventoryNotes?.trim();
+        if (notes) {
+          memories = [
+            {
+              id: uid('mem'),
+              title: 'Opening inventory notes',
+              body: notes,
+              trust: 'suggested',
+              source: 'onboarding',
+              createdAt: new Date().toISOString(),
+            },
+            ...memories,
+          ];
+        }
+
+        set({
+          hasOnboarded: true,
+          language,
+          business: nextBusiness,
+          products,
+          memories,
+          user: state.user
+            ? { ...state.user, language }
+            : { ...DEMO_USER, language },
+        });
+        syncNotifications(set, get);
+      },
+
+      updateBusiness: async (patch, language) => {
+        const state = get();
+        const nextLang = language ?? state.language;
+        const token = await getAccessToken();
+        const useRemote =
+          isApiEnabled() && Boolean(token) && !state.demoMode && Boolean(state.business?.id);
+
+        if (useRemote) {
+          const updated = await apiUpdateBusiness({
+            name: patch.name,
+            category: patch.category,
+            location: patch.location,
+            phone: patch.phone,
+            currency: patch.currency,
+            preferredLanguage: nextLang,
+          });
+          set({
+            language: nextLang,
+            business: {
+              ...updated,
+              // Local-only consent flag — not stored on server
+              whatsappAccessEnabled:
+                patch.whatsappAccessEnabled ?? state.business?.whatsappAccessEnabled,
+            },
+            user: state.user ? { ...state.user, language: nextLang } : state.user,
+          });
+          return;
+        }
+
+        if (!state.business) return;
+        set({
+          language: nextLang,
+          business: {
+            ...state.business,
+            ...patch,
+            preferredLanguage: nextLang,
+            name: patch.name?.trim() || state.business.name,
+          },
+          user: state.user ? { ...state.user, language: nextLang } : state.user,
+        });
+      },
+
+      setLanguage: (language) =>
+        set((state) => ({
+          language,
+          user: state.user ? { ...state.user, language } : state.user,
+          business: state.business
+            ? { ...state.business, preferredLanguage: language }
+            : state.business,
+        })),
+
+      setPendingExtraction: (extraction) => set({ pendingExtraction: extraction }),
+
+      updatePendingFields: (fields) =>
+        set((state) => {
+          if (!state.pendingExtraction) return state;
+          const next = { ...state.pendingExtraction.fields, ...fields };
+          next.total = next.unitPrice * next.quantity;
+          next.balance = Math.max(0, next.total - next.amountPaid);
+          if (next.amountPaid <= 0) next.paymentStatus = 'unpaid';
+          else if (next.amountPaid >= next.total) next.paymentStatus = 'paid';
+          else next.paymentStatus = 'partially_paid';
+          const cleared = (next.uncertainFields ?? []).filter((key) => {
+            if (key === 'customerName') return !next.customerName.trim();
+            if (key === 'amountPaid') return next.amountPaid <= 0;
+            if (key === 'quantity') return next.quantity <= 0;
+            return true;
+          });
+          next.uncertainFields = cleared;
+          return {
+            pendingExtraction: {
+              ...state.pendingExtraction,
+              fields: next,
+            },
+          };
+        }),
+
+      approvePending: () => {
+        const state = get();
+        const pending = state.pendingExtraction;
+        if (!pending) return { ok: false, reason: 'Nothing to approve' };
+
+        const f = pending.fields;
+        const product = state.products.find((p) => {
+          const nameMatch =
+            p.name.toLowerCase() === f.productName.toLowerCase() ||
+            f.productName.toLowerCase().includes(p.name.toLowerCase()) ||
+            p.name.toLowerCase().includes(f.productName.toLowerCase());
+          const variantMatch = !f.variant || !p.variant || p.variant === f.variant;
+          return nameMatch && variantMatch;
+        });
+
+        if (product && product.available < f.quantity) {
+          return { ok: false, reason: 'Not enough available stock' };
+        }
+
+        const orderId = uid('ord');
+        const now = new Date().toISOString();
+
+        let customer = state.customers.find(
+          (c) => c.name.toLowerCase() === f.customerName.toLowerCase(),
+        );
+        const customers = [...state.customers];
+        if (!customer) {
+          customer = {
+            id: uid('cust'),
+            name: f.customerName || 'Walk-in customer',
+            balanceOwed: 0,
+          };
+          customers.push(customer);
+        }
+
+        const order: Order = {
+          id: orderId,
+          customerId: customer.id,
+          customerName: customer.name,
+          items: [
+            {
+              productId: product?.id ?? 'unknown',
+              productName: f.productName,
+              variant: f.variant,
+              quantity: f.quantity,
+              unitPrice: f.unitPrice,
+              lineTotal: f.total,
+            },
+          ],
+          total: f.total,
+          amountPaid: f.amountPaid,
+          balance: f.balance,
+          paymentStatus: f.paymentStatus,
+          orderStatus: f.orderStatus,
+          source: pending.source,
+          createdAt: now,
+        };
+
+        const products = state.products.map((p) => {
+          if (!product || p.id !== product.id) return p;
+          if (f.orderStatus === 'reserved') {
+            return {
+              ...p,
+              available: p.available - f.quantity,
+              reserved: p.reserved + f.quantity,
+            };
+          }
+          if (f.orderStatus === 'confirmed' || f.orderStatus === 'fulfilled') {
+            return {
+              ...p,
+              available: p.available - f.quantity,
+            };
+          }
+          return p;
+        });
+
+        const inventoryEvents = [...state.inventoryEvents];
+        if (product) {
+          inventoryEvents.unshift({
+            id: uid('inv'),
+            productId: product.id,
+            productName: product.name,
+            type: f.orderStatus === 'reserved' ? 'reserve' : 'sale',
+            quantity: f.quantity,
+            orderId,
+            createdAt: now,
+          });
+        }
+
+        const payments = [...state.payments];
+        if (f.amountPaid > 0) {
+          payments.unshift({
+            id: uid('pay'),
+            orderId,
+            amount: f.amountPaid,
+            method: f.paymentMethod,
+            createdAt: now,
+          });
+        }
+
+        const updatedCustomers = customers.map((c) =>
+          c.id === customer!.id ? { ...c, balanceOwed: c.balanceOwed + f.balance } : c,
+        );
+
+        const memory: MemoryNote = {
+          id: uid('mem'),
+          title: `${f.productName} · ${customer.name}`,
+          body: `Approved ${f.orderStatus} from ${pending.sourceLabel}: ${f.quantity}× ${f.productName}, total ₦${f.total.toLocaleString('en-NG')}, paid ₦${f.amountPaid.toLocaleString('en-NG')}, balance ₦${f.balance.toLocaleString('en-NG')}.`,
+          trust: 'confirmed',
+          source: pending.source,
+          createdAt: now,
+          orderId,
+        };
+
+        const conversation: ApprovedConversation | null = pending.sourceText.trim()
+          ? {
+              id: uid('conv'),
+              sourceLabel: pending.sourceLabel || `${pending.source} · ${f.productName}`,
+              sourceText: pending.sourceText.trim().slice(0, 4000),
+              createdAt: now,
+              orderId,
+            }
+          : null;
+
+        const scans = pending.scanId
+          ? state.scans.map((s) =>
+              s.id === pending.scanId ? { ...s, status: 'converted' as const } : s,
+            )
+          : state.scans;
+
+        set({
+          orders: [order, ...state.orders],
+          products,
+          customers: updatedCustomers,
+          payments,
+          inventoryEvents,
+          memories: [memory, ...state.memories],
+          conversations: conversation
+            ? [conversation, ...(state.conversations ?? [])]
+            : state.conversations ?? [],
+          scans,
+          pendingExtraction: null,
+        });
+        syncNotifications(set, get);
+        return { ok: true, orderId };
+      },
+
+      commitPending: async () => {
+        const pending = get().pendingExtraction;
+        if (!pending) return { ok: false, reason: 'Nothing to approve' };
+
+        if (!isApiEnabled()) {
+          return get().approvePending();
+        }
+
+        try {
+          const { orderId } = await apiApprove({
+            extractionId: pending.id,
+            fields: pending.fields,
+            sourceText: pending.sourceText,
+            sourceLabel: pending.sourceLabel,
+          });
+          const scanId = pending.scanId;
+          const now = new Date().toISOString();
+          const conversation: ApprovedConversation | null = pending.sourceText.trim()
+            ? {
+                id: uid('conv'),
+                sourceLabel: pending.sourceLabel || `${pending.source} · ${pending.fields.productName}`,
+                sourceText: pending.sourceText.trim().slice(0, 4000),
+                createdAt: now,
+                orderId,
+              }
+            : null;
+          set((state) => ({
+            pendingExtraction: null,
+            conversations: conversation
+              ? [conversation, ...(state.conversations ?? [])]
+              : state.conversations ?? [],
+            scans: scanId
+              ? state.scans.map((s) =>
+                  s.id === scanId ? { ...s, status: 'converted' as const } : s,
+                )
+              : state.scans,
+          }));
+          await get().syncFromApi();
+          return { ok: true, orderId };
+        } catch (err) {
+          return {
+            ok: false,
+            reason: err instanceof Error ? err.message : 'Approve failed',
+          };
+        }
+      },
+
+      rejectPending: () => {
+        const pending = get().pendingExtraction;
+        if (pending?.scanId) {
+          set((state) => ({
+            pendingExtraction: null,
+            scans: state.scans.map((s) =>
+              s.id === pending.scanId ? { ...s, status: 'failed' as const } : s,
+            ),
+          }));
+          return;
+        }
+        set({ pendingExtraction: null });
+      },
+
+      rejectPendingAsync: async () => {
+        const pending = get().pendingExtraction;
+        if (isApiEnabled() && pending) {
+          try {
+            await apiReject(pending.id);
+          } catch {
+            // still clear local pending
+          }
+        }
+        get().rejectPending();
+      },
+
+      syncFromApi: async () => {
+        if (!isApiEnabled()) return;
+        const bundle = await apiFetchBusinessBundle();
+        set({
+          products: bundle.products,
+          customers: bundle.customers,
+          orders: bundle.orders,
+          memories: bundle.memories,
+          conversations: bundle.conversations,
+        });
+        syncNotifications(set, get);
+      },
+
+      recordPayment: async (orderId, amount, method = 'cash') => {
+        if (isApiEnabled()) {
+          try {
+            await apiRecordPayment(orderId, amount, method);
+            await get().syncFromApi();
+            return { ok: true };
+          } catch (err) {
+            return {
+              ok: false,
+              reason: err instanceof Error ? err.message : 'Payment failed',
+            };
+          }
+        }
+
+        const state = get();
+        const order = state.orders.find((o) => o.id === orderId);
+        if (!order) return { ok: false, reason: 'Order not found' };
+        if (order.orderStatus === 'cancelled') return { ok: false, reason: 'Order is cancelled' };
+        if (amount <= 0) return { ok: false, reason: 'Enter a payment amount' };
+        const pay = Math.min(amount, order.balance || order.total - order.amountPaid);
+        const amountPaid = order.amountPaid + pay;
+        const balance = Math.max(0, order.total - amountPaid);
+        const paymentStatus =
+          balance <= 0 ? 'paid' : amountPaid > 0 ? 'partially_paid' : 'unpaid';
+        const now = new Date().toISOString();
+        set({
+          orders: state.orders.map((o) =>
+            o.id === orderId ? { ...o, amountPaid, balance, paymentStatus } : o,
+          ),
+          payments: [
+            { id: uid('pay'), orderId, amount: pay, method, createdAt: now },
+            ...state.payments,
+          ],
+          customers: state.customers.map((c) =>
+            c.id === order.customerId
+              ? { ...c, balanceOwed: Math.max(0, c.balanceOwed - pay) }
+              : c,
+          ),
+          memories: [
+            {
+              id: uid('mem'),
+              title: `Payment · ${order.customerName}`,
+              body: `Recorded ₦${pay.toLocaleString('en-NG')} (${method}) on order ${orderId}.`,
+              trust: 'confirmed',
+              source: 'payment',
+              createdAt: now,
+              orderId,
+            },
+            ...state.memories,
+          ],
+        });
+        syncNotifications(set, get);
+        return { ok: true };
+      },
+
+      cancelOrder: async (orderId) => {
+        if (isApiEnabled()) {
+          try {
+            await apiCancelOrder(orderId);
+            await get().syncFromApi();
+            return { ok: true };
+          } catch (err) {
+            return {
+              ok: false,
+              reason: err instanceof Error ? err.message : 'Cancel failed',
+            };
+          }
+        }
+
+        const state = get();
+        const order = state.orders.find((o) => o.id === orderId);
+        if (!order) return { ok: false, reason: 'Order not found' };
+        if (order.orderStatus === 'cancelled') return { ok: false, reason: 'Already cancelled' };
+        set({
+          orders: state.orders.map((o) =>
+            o.id === orderId
+              ? { ...o, orderStatus: 'cancelled', paymentStatus: o.paymentStatus }
+              : o,
+          ),
+          customers: state.customers.map((c) =>
+            c.id === order.customerId
+              ? { ...c, balanceOwed: Math.max(0, c.balanceOwed - order.balance) }
+              : c,
+          ),
+          memories: [
+            {
+              id: uid('mem'),
+              title: `Cancelled · ${order.customerName}`,
+              body: `Order cancelled. Balance ₦${order.balance.toLocaleString('en-NG')} released from customer ledger.`,
+              trust: 'confirmed',
+              source: 'cancellation',
+              createdAt: new Date().toISOString(),
+              orderId,
+            },
+            ...state.memories,
+          ],
+        });
+        syncNotifications(set, get);
+        return { ok: true };
+      },
+
+      addScan: (scan) => {
+        const id = uid('scan');
+        set((state) => ({
+          scans: [
+            { ...scan, id, createdAt: new Date().toISOString() },
+            ...state.scans,
+          ],
+        }));
+        return id;
+      },
+
+      markScanConverted: (scanId) =>
+        set((state) => ({
+          scans: state.scans.map((s) =>
+            s.id === scanId ? { ...s, status: 'converted' } : s,
+          ),
+        })),
+
+      markScanFailed: (scanId) =>
+        set((state) => ({
+          scans: state.scans.map((s) =>
+            s.id === scanId ? { ...s, status: 'failed' } : s,
+          ),
+        })),
+
+      addProduct: async (input) => {
+        const name = input.name.trim();
+        if (name.length < 2) return { ok: false, reason: 'Enter a product name' };
+        if (input.unitPrice < 0) return { ok: false, reason: 'Price must be 0 or more' };
+
+        if (isApiEnabled()) {
+          try {
+            const { product } = await apiAddProduct({
+              name,
+              variant: input.variant?.trim() || undefined,
+              unitPrice: input.unitPrice,
+              available: Math.max(0, Math.floor(input.available)),
+              lowStockThreshold: input.lowStockThreshold ?? 5,
+            });
+            await get().syncFromApi();
+            return { ok: true, id: product.id };
+          } catch (err) {
+            return {
+              ok: false,
+              reason: err instanceof Error ? err.message : 'Could not add product',
+            };
+          }
+        }
+
+        const id = uid('prod');
+        const product: Product = {
+          id,
+          name,
+          variant: input.variant?.trim() || undefined,
+          unitPrice: input.unitPrice,
+          available: Math.max(0, Math.floor(input.available)),
+          reserved: 0,
+          lowStockThreshold: input.lowStockThreshold ?? 5,
+        };
+        set((state) => ({
+          products: [product, ...state.products],
+          inventoryEvents: [
+            {
+              id: uid('inv'),
+              productId: id,
+              productName: name,
+              type: 'restock',
+              quantity: product.available,
+              createdAt: new Date().toISOString(),
+            },
+            ...state.inventoryEvents,
+          ],
+        }));
+        syncNotifications(set, get);
+        return { ok: true, id };
+      },
+
+      addMemory: (note) => {
+        const id = uid('mem');
+        set((state) => ({
+          memories: [
+            { ...note, id, createdAt: new Date().toISOString() },
+            ...state.memories,
+          ],
+        }));
+        return id;
+      },
+
+      confirmMemory: (id) =>
+        set((state) => ({
+          memories: state.memories.map((m) =>
+            m.id === id ? { ...m, trust: 'confirmed' } : m,
+          ),
+        })),
+
+      dismissMemory: (id) =>
+        set((state) => ({
+          memories: state.memories.filter((m) => m.id !== id),
+        })),
+
+      markNotificationRead: (id) =>
+        set((state) => ({
+          notifications: state.notifications.map((n) =>
+            n.id === id ? { ...n, read: true } : n,
+          ),
+        })),
+
+      markAllNotificationsRead: () =>
+        set((state) => ({
+          notifications: state.notifications.map((n) => ({ ...n, read: true })),
+        })),
+
+      dismissNotification: (id) =>
+        set((state) => ({
+          notifications: state.notifications.filter((n) => n.id !== id),
+          dismissedNotificationIds: state.dismissedNotificationIds.includes(id)
+            ? state.dismissedNotificationIds
+            : [...state.dismissedNotificationIds, id],
+        })),
+
+      refreshNotifications: () => syncNotifications(set, get),
+
+      askChatbot: async (question, opts) => {
+        const state = get();
+        const replyLang = opts?.replyLanguage ?? state.language;
+        const source = opts?.source ?? 'text';
+        const originalText = opts?.originalText?.trim() || undefined;
+
+        if (opts?.replyLanguage && opts.replyLanguage !== state.language) {
+          set({
+            language: opts.replyLanguage,
+            business: state.business
+              ? { ...state.business, preferredLanguage: opts.replyLanguage }
+              : state.business,
+          });
+        }
+
+        const userMsg: ChatMessage = {
+          id: uid('chat'),
+          role: 'user',
+          text: question,
+          language: replyLang,
+          originalText:
+            source === 'voice' &&
+            originalText &&
+            originalText.toLowerCase() !== question.trim().toLowerCase()
+              ? originalText
+              : undefined,
+          source,
+          createdAt: new Date().toISOString(),
+        };
+
+        const appendPair = (botMsg: ChatMessage) => {
+          const current = get();
+          const nextMessages = [...current.chatMessages, userMsg, botMsg];
+          const title =
+            current.chatMessages.filter((m) => m.role === 'user').length === 0
+              ? question.slice(0, 42)
+              : undefined;
+          set({
+            chatMessages: nextMessages,
+            chatThreads: current.chatThreads.map((t) =>
+              t.id === current.activeThreadId
+                ? {
+                    ...t,
+                    title: title || t.title,
+                    updatedAt: botMsg.createdAt,
+                    messages: nextMessages,
+                  }
+                : t,
+            ),
+          });
+        };
+
+        const token = await getAccessToken();
+        // Demo uses X-Demo-Mode; signed-in users use Bearer. Both hit Gemini via API.
+        const useRemote = isApiEnabled() && (state.demoMode || Boolean(token));
+
+        if (useRemote) {
+          try {
+            const answer = await apiChat(question, replyLang);
+            appendPair({
+              id: uid('chat'),
+              role: 'assistant',
+              text: answer.text,
+              language: replyLang,
+              evidence: answer.evidence,
+              createdAt: new Date().toISOString(),
+            });
+            return;
+          } catch (err) {
+            appendPair({
+              id: uid('chat'),
+              role: 'assistant',
+              text:
+                err instanceof Error
+                  ? `I could not reach FreBob API: ${err.message}`
+                  : 'I could not reach FreBob API right now.',
+              language: replyLang,
+              evidence: 'API error',
+              createdAt: new Date().toISOString(),
+            });
+            return;
+          }
+        }
+
+        appendPair({
+          id: uid('chat'),
+          role: 'assistant',
+          text:
+            replyLang === 'pcm'
+              ? 'Set EXPO_PUBLIC_API_URL so Bob fit use Gemini on your approved business data. No hardcoded answer dey here.'
+              : 'Connect FreBob API (EXPO_PUBLIC_API_URL) so Bob can generate answers with Gemini from your approved business data. Hardcoded replies are disabled.',
+          language: replyLang,
+          evidence: 'API not configured',
+          createdAt: new Date().toISOString(),
+        });
+      },
+
+      newChatThread: () => {
+        const welcome = WELCOME_MSG();
+        const id = uid('thread');
+        const thread: ChatThread = {
+          id,
+          title: 'New chat',
+          updatedAt: welcome.createdAt,
+          messages: [welcome],
+        };
+        set((state) => ({
+          chatThreads: [thread, ...state.chatThreads],
+          activeThreadId: id,
+          chatMessages: [welcome],
+        }));
+      },
+
+      selectChatThread: (threadId) => {
+        const thread = get().chatThreads.find((t) => t.id === threadId);
+        if (!thread) return;
+        set({
+          activeThreadId: threadId,
+          chatMessages: thread.messages,
+        });
+      },
+
+      deleteChatThread: (threadId) => {
+        const state = get();
+        const remaining = state.chatThreads.filter((t) => t.id !== threadId);
+        if (remaining.length === 0) {
+          const welcome = WELCOME_MSG();
+          const id = uid('thread');
+          set({
+            chatThreads: [
+              {
+                id,
+                title: 'New chat',
+                updatedAt: welcome.createdAt,
+                messages: [welcome],
+              },
+            ],
+            activeThreadId: id,
+            chatMessages: [welcome],
+          });
+          return;
+        }
+        const switching = state.activeThreadId === threadId;
+        const next = remaining[0]!;
+        set({
+          chatThreads: remaining,
+          ...(switching
+            ? { activeThreadId: next.id, chatMessages: next.messages }
+            : {}),
+        });
+      },
+
+      resetDemo: () =>
+        set({
+          ...seedState(),
+          business: get().business ?? DEMO_BUSINESS,
+          user: get().user ?? DEMO_USER,
+          language: get().language,
+          hasOnboarded: get().hasOnboarded,
+          isAuthenticated: get().isAuthenticated,
+          demoMode: get().demoMode,
+          tourStep: null,
+        }),
+
+      metrics: () => {
+        const { orders, products, customers } = get();
+        const todays = orders.filter((o) => isToday(o.createdAt) && o.orderStatus !== 'cancelled');
+        const salesToday = todays.reduce((sum, o) => sum + o.total, 0);
+        const moneyInToday = todays.reduce((sum, o) => sum + o.amountPaid, 0);
+        const balancesOwed = customers.reduce((sum, c) => sum + c.balanceOwed, 0);
+        const productSales = new Map<string, number>();
+        for (const order of orders) {
+          if (order.orderStatus === 'cancelled') continue;
+          for (const item of order.items) {
+            productSales.set(
+              item.productName,
+              (productSales.get(item.productName) ?? 0) + item.quantity,
+            );
+          }
+        }
+        let bestSeller = '—';
+        let bestQty = 0;
+        for (const [name, qty] of productSales) {
+          if (qty > bestQty) {
+            bestQty = qty;
+            bestSeller = name;
+          }
+        }
+        return {
+          salesToday,
+          moneyInToday,
+          balancesOwed,
+          ordersToday: todays.length,
+          bestSeller,
+          lowStock: products.filter((p) => p.available <= p.lowStockThreshold),
+        };
+      },
+    }),
+    {
+      name: 'frebob-demo-store',
+      storage: createJSONStorage(() => AsyncStorage),
+      partialize: (state) => ({
+        isAuthenticated: state.isAuthenticated,
+        hasOnboarded: state.hasOnboarded,
+        demoMode: state.demoMode,
+        user: state.user,
+        business: state.business,
+        products: state.products,
+        customers: state.customers,
+        orders: state.orders,
+        payments: state.payments,
+        inventoryEvents: state.inventoryEvents,
+        chatMessages: state.chatMessages,
+        chatThreads: state.chatThreads,
+        activeThreadId: state.activeThreadId,
+        scans: state.scans,
+        memories: state.memories,
+        conversations: state.conversations,
+        notifications: state.notifications,
+        dismissedNotificationIds: state.dismissedNotificationIds,
+        language: state.language,
+      }),
+      onRehydrateStorage: () => (state) => {
+        state?.setHydrated(true);
+      },
+    },
+  ),
+);

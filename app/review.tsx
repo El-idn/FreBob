@@ -1,71 +1,379 @@
 import { router } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Badge } from '@/src/components/ui/Badge';
 import { Button } from '@/src/components/ui/Button';
-import { Card } from '@/src/components/ui/Card';
-import { Screen } from '@/src/components/ui/Screen';
-import { colors, spacing, typography } from '@/src/theme';
+import {
+  DashEmptyState,
+  Enter,
+  EnterFade,
+  PageCanvas,
+  Panel,
+  SectionLabel,
+  StatusBadge,
+  SurfaceHeader,
+} from '@/src/components/dash';
+import { showAlert } from '@/src/lib/alert';
+import { formatNaira } from '@/src/lib/money';
+import { useAppStore } from '@/src/store/appStore';
+import type { OrderStatus } from '@/src/types';
+import { colors, radii, spacing, typography } from '@/src/theme';
 
-const FIELDS = [
-  { label: 'Event', value: 'Reservation / sale' },
-  { label: 'Product', value: 'Samsung A15' },
-  { label: 'Variant', value: '128GB' },
-  { label: 'Quantity', value: '2' },
-  { label: 'Unit price', value: '₦185,000' },
-  { label: 'Total', value: '₦370,000' },
-  { label: 'Paid', value: '₦200,000' },
-  { label: 'Balance', value: '₦170,000' },
-  { label: 'Payment status', value: 'Partially paid' },
-  { label: 'Order status', value: 'Reserved' },
+const PAYMENT_METHODS = ['cash', 'transfer', 'pos', 'other'] as const;
+const ORDER_STATUSES: OrderStatus[] = ['enquiry', 'reserved', 'confirmed', 'fulfilled', 'cancelled'];
+const EVENT_TYPES = [
+  'Enquiry',
+  'Sale',
+  'Reservation / sale order',
+  'Payment',
+  'Cancellation',
 ];
 
 export default function ReviewScreen() {
+  const pending = useAppStore((s) => s.pendingExtraction);
+  const updatePendingFields = useAppStore((s) => s.updatePendingFields);
+  const commitPending = useAppStore((s) => s.commitPending);
+  const rejectPendingAsync = useAppStore((s) => s.rejectPendingAsync);
+  const [busy, setBusy] = useState(false);
+
+  if (!pending) {
+    return (
+      <PageCanvas>
+        <EnterFade>
+          <SurfaceHeader brand title="Review" subtitle="Nothing waiting for your approval." />
+        </EnterFade>
+        <DashEmptyState
+          icon="document-text-outline"
+          title="Nothing to review"
+          description="Capture a chat, SMS, scan or sale first."
+          action={
+            <Button title="Go to Capture" onPress={() => router.replace('/(app)/add-record')} />
+          }
+        />
+      </PageCanvas>
+    );
+  }
+
+  const f = pending.fields;
+  const uncertain = new Set(f.uncertainFields);
+
+  async function onApprove() {
+    setBusy(true);
+    try {
+      const result = await commitPending();
+      if (!result.ok) {
+        showAlert('Cannot approve', result.reason);
+        return;
+      }
+      showAlert('Approved', 'Order, payment, stock and business memory updated.', [
+        {
+          text: 'View order',
+          onPress: () =>
+            router.replace({ pathname: '/(app)/order/[id]', params: { id: result.orderId } }),
+        },
+        { text: 'Dashboard', onPress: () => router.replace('/(app)/dashboard') },
+      ]);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
-    <Screen>
-      <Badge label="Simulation source" tone="simulation" />
-      <Text style={typography.title}>Review extraction</Text>
-      <Text style={styles.sub}>
-        Check FreBob&apos;s reading before anything updates. Placeholder shows the flagship Alaba
-        demo conversation.
-      </Text>
+    <PageCanvas>
+      <EnterFade>
+        <Badge
+          label={
+            pending.source === 'whatsapp' || pending.source === 'sms'
+              ? 'Simulation'
+              : pending.source
+          }
+          tone="simulation"
+        />
+        <SurfaceHeader
+          brand
+          title="Review extraction"
+          subtitle="Check FreBob’s reading beside the original input. Only Approve updates records."
+        />
+      </EnterFade>
 
-      <Card>
-        <Text style={typography.subtitle}>Source chat</Text>
-        <Text style={typography.body}>Customer: Oga, you get Samsung A15 128GB?</Text>
-        <Text style={typography.body}>Seller: Yes, na ₦185,000.</Text>
-        <Text style={typography.body}>
-          Customer: Keep two for me. I don transfer ₦200,000. I go balance you this evening.
-        </Text>
-      </Card>
+      <View style={styles.columns}>
+        <Enter delay={40}>
+          <Panel style={styles.col}>
+            <SectionLabel>Original input</SectionLabel>
+            <Text style={typography.caption}>{pending.sourceLabel}</Text>
+            {pending.imageUri ? (
+              <Image
+                source={{ uri: pending.imageUri }}
+                style={styles.sourceImage}
+                resizeMode="cover"
+              />
+            ) : null}
+            <Text style={styles.source}>{pending.sourceText}</Text>
+          </Panel>
+        </Enter>
 
-      <Card>
-        <Text style={typography.subtitle}>Extracted fields</Text>
-        {FIELDS.map((field) => (
-          <View key={field.label} style={styles.row}>
-            <Text style={typography.caption}>{field.label}</Text>
-            <Text style={typography.label}>{field.value}</Text>
-          </View>
-        ))}
-      </Card>
+        <Enter delay={80}>
+          <Panel style={styles.col}>
+            <SectionLabel>Extracted fields</SectionLabel>
 
+            <Editable
+              label="Customer"
+              value={f.customerName}
+              uncertain={uncertain.has('customerName')}
+              onChange={(v) => updatePendingFields({ customerName: v })}
+            />
+            <Editable
+              label="Product"
+              value={f.productName}
+              uncertain={uncertain.has('productName')}
+              onChange={(v) => updatePendingFields({ productName: v })}
+            />
+            <Editable
+              label="Variant"
+              value={f.variant ?? ''}
+              uncertain={uncertain.has('variant')}
+              onChange={(v) => updatePendingFields({ variant: v })}
+            />
+            <Editable
+              label="Quantity"
+              value={String(f.quantity)}
+              uncertain={uncertain.has('quantity')}
+              keyboardType="number-pad"
+              onChange={(v) => updatePendingFields({ quantity: Number(v) || 0 })}
+            />
+            <Editable
+              label="Unit price"
+              value={String(f.unitPrice)}
+              uncertain={uncertain.has('unitPrice')}
+              keyboardType="number-pad"
+              onChange={(v) => updatePendingFields({ unitPrice: Number(v) || 0 })}
+            />
+            <Editable
+              label="Amount paid"
+              value={String(f.amountPaid)}
+              uncertain={uncertain.has('amountPaid')}
+              keyboardType="number-pad"
+              onChange={(v) => updatePendingFields({ amountPaid: Number(v) || 0 })}
+            />
+
+            <ChipField
+              label="Event type"
+              uncertain={uncertain.has('eventType')}
+              options={EVENT_TYPES}
+              value={f.eventType}
+              onChange={(v) => updatePendingFields({ eventType: v })}
+            />
+            <ChipField
+              label="Payment method"
+              uncertain={uncertain.has('paymentMethod')}
+              options={[...PAYMENT_METHODS]}
+              value={f.paymentMethod}
+              onChange={(v) =>
+                updatePendingFields({
+                  paymentMethod: v as (typeof PAYMENT_METHODS)[number],
+                })
+              }
+            />
+            <ChipField
+              label="Order status"
+              uncertain={uncertain.has('orderStatus')}
+              options={ORDER_STATUSES}
+              value={f.orderStatus}
+              onChange={(v) => updatePendingFields({ orderStatus: v as OrderStatus })}
+            />
+
+            <View style={styles.summary}>
+              <Row label="Total" value={formatNaira(f.total)} />
+              <Row label="Balance" value={formatNaira(f.balance)} />
+              <View style={styles.pillRow}>
+                <StatusBadge tone={f.paymentStatus === 'paid' ? 'success' : 'warning'}>
+                  {f.paymentStatus.replace('_', ' ')}
+                </StatusBadge>
+                <StatusBadge tone="info">{f.orderStatus}</StatusBadge>
+              </View>
+              {f.uncertainFields.length > 0 ? (
+                <Text style={styles.uncertainHint}>
+                  Needs confirmation: {f.uncertainFields.join(', ')}
+                </Text>
+              ) : null}
+            </View>
+          </Panel>
+        </Enter>
+      </View>
+
+      <Button title={busy ? 'Saving…' : 'Approve & save'} onPress={onApprove} disabled={busy} />
       <Button
-        title="Approve"
-        onPress={() => router.replace('/(tabs)/orders')}
+        title="Reject"
+        variant="outline"
+        disabled={busy}
+        onPress={async () => {
+          setBusy(true);
+          try {
+            await rejectPendingAsync();
+            router.back();
+          } finally {
+            setBusy(false);
+          }
+        }}
       />
-      <Button title="Reject" variant="outline" onPress={() => router.back()} />
-    </Screen>
+    </PageCanvas>
+  );
+}
+
+function Row({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.row}>
+      <Text style={typography.caption}>{label}</Text>
+      <Text style={typography.label}>{value}</Text>
+    </View>
+  );
+}
+
+function ChipField({
+  label,
+  value,
+  options,
+  onChange,
+  uncertain,
+}: {
+  label: string;
+  value: string;
+  options: string[];
+  onChange: (v: string) => void;
+  uncertain?: boolean;
+}) {
+  return (
+    <View style={styles.field}>
+      <View style={styles.fieldHead}>
+        <Text style={typography.caption}>{label}</Text>
+        {uncertain ? <Badge label="Needs confirmation" tone="warning" /> : null}
+      </View>
+      <View style={styles.chips}>
+        {options.map((opt) => {
+          const on = value === opt;
+          return (
+            <Pressable
+              key={opt}
+              onPress={() => onChange(opt)}
+              style={[styles.chip, on && styles.chipOn]}>
+              <Text style={[styles.chipText, on && styles.chipTextOn]}>{opt}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+function Editable({
+  label,
+  value,
+  onChange,
+  uncertain,
+  keyboardType,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  uncertain?: boolean;
+  keyboardType?: 'default' | 'number-pad';
+}) {
+  return (
+    <View style={styles.field}>
+      <View style={styles.fieldHead}>
+        <Text style={typography.caption}>{label}</Text>
+        {uncertain ? <Badge label="Needs confirmation" tone="warning" /> : null}
+      </View>
+      <TextInput
+        value={value}
+        onChangeText={onChange}
+        keyboardType={keyboardType}
+        style={[styles.input, uncertain && styles.inputUncertain]}
+        placeholderTextColor={colors.textMuted}
+      />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  sub: {
+  columns: {
+    gap: spacing.md,
+  },
+  col: {
+    flex: 1,
+  },
+  source: {
     ...typography.body,
-    color: colors.textMuted,
+    color: colors.text,
+    lineHeight: 22,
+    marginTop: 8,
+  },
+  sourceImage: {
+    width: '100%',
+    height: 180,
+    borderRadius: radii.md,
+    backgroundColor: colors.border,
+    marginTop: 8,
+  },
+  field: {
+    gap: 6,
+    paddingTop: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: 'rgba(75, 31, 166, 0.12)',
+  },
+  fieldHead: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+  },
+  input: {
+    borderWidth: 1.5,
+    borderColor: 'rgba(75, 31, 166, 0.2)',
+    borderRadius: radii.sm,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 16,
+    color: colors.text,
+    backgroundColor: colors.background,
+  },
+  inputUncertain: {
+    borderColor: colors.accent,
+    backgroundColor: 'rgba(247, 147, 30, 0.06)',
+  },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: {
+    borderWidth: 1.5,
+    borderColor: 'rgba(75, 31, 166, 0.2)',
+    borderRadius: radii.full,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    backgroundColor: colors.background,
+  },
+  chipOn: { borderColor: colors.primary, backgroundColor: 'rgba(75,31,166,0.06)' },
+  chipText: { fontSize: 12, fontWeight: '600', color: colors.text },
+  chipTextOn: { color: colors.primary },
+  summary: {
+    marginTop: spacing.sm,
+    gap: 6,
+    backgroundColor: colors.secondary,
+    borderRadius: radii.md,
+    borderWidth: 1.5,
+    borderColor: 'rgba(75, 31, 166, 0.16)',
+    padding: spacing.md,
   },
   row: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    gap: spacing.md,
-    paddingVertical: 4,
+  },
+  pillRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 6,
+  },
+  uncertainHint: {
+    ...typography.caption,
+    color: colors.accentDark,
+    marginTop: 4,
   },
 });

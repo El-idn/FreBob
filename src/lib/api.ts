@@ -1,0 +1,459 @@
+import { getAccessToken } from '@/src/lib/auth';
+import { useAppStore } from '@/src/store/appStore';
+import type {
+  Business,
+  CaptureSource,
+  Customer,
+  ExtractedFields,
+  LanguageCode,
+  MemoryNote,
+  Order,
+  PendingExtraction,
+  Product,
+  User,
+  ApprovedConversation,
+} from '@/src/types';
+
+/** Must match server demo seed / docs/API_CONTRACT.md */
+export const DEMO_BUSINESS_ID = '00000000-0000-4000-8000-000000000001';
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function getApiBaseUrl(): string | null {
+  const raw = process.env.EXPO_PUBLIC_API_URL?.trim();
+  if (!raw) return null;
+  return raw.replace(/\/$/, '');
+}
+
+export function isApiEnabled(): boolean {
+  return Boolean(getApiBaseUrl());
+}
+
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export function resolveBusinessId(): string {
+  const { demoMode, business } = useAppStore.getState();
+  if (demoMode) return DEMO_BUSINESS_ID;
+  if (business?.id && UUID_RE.test(business.id)) return business.id;
+  throw new ApiError(
+    'No business UUID — finish onboarding or use Explore Demo',
+    0,
+  );
+}
+
+async function authHeaders(): Promise<Record<string, string>> {
+  const { demoMode } = useAppStore.getState();
+  if (demoMode) return { 'X-Demo-Mode': '1' };
+
+  const token = await getAccessToken();
+  if (token) return { Authorization: `Bearer ${token}` };
+
+  throw new ApiError(
+    'Not signed in — sign in with Supabase or use Explore Demo',
+    0,
+  );
+}
+
+async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const base = getApiBaseUrl();
+  if (!base) throw new ApiError('API URL not configured', 0);
+
+  const auth = await authHeaders();
+  const res = await fetch(`${base}${path}`, {
+    ...init,
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      ...auth,
+      ...(init?.headers ?? {}),
+    },
+  });
+
+  const text = await res.text();
+  let body: unknown = null;
+  try {
+    body = text ? JSON.parse(text) : null;
+  } catch {
+    body = { error: text };
+  }
+
+  if (!res.ok) {
+    const err =
+      body && typeof body === 'object' && 'error' in body
+        ? String((body as { error: unknown }).error)
+        : `HTTP ${res.status}`;
+    throw new ApiError(err, res.status);
+  }
+
+  return body as T;
+}
+
+export async function apiHealth(): Promise<{ ok: boolean; store?: string }> {
+  return apiFetch('/health');
+}
+
+type ApiUser = {
+  id: string;
+  authUserId: string;
+  name: string;
+  email: string;
+  preferredLanguage: string;
+};
+
+type ApiBusiness = {
+  id: string;
+  name: string;
+  category: string;
+  location: string;
+  currency: string;
+  preferredLanguage: string;
+  phone?: string;
+};
+
+function mapUser(u: ApiUser): User {
+  return {
+    id: u.id,
+    name: u.name,
+    email: u.email,
+    language: (u.preferredLanguage as LanguageCode) || 'en',
+  };
+}
+
+function mapBusiness(b: ApiBusiness): Business {
+  return {
+    id: b.id,
+    name: b.name,
+    category: b.category || '',
+    location: b.location || '',
+    currency: b.currency || 'NGN',
+    preferredLanguage: (b.preferredLanguage as LanguageCode) || 'en',
+    phone: b.phone,
+  };
+}
+
+export async function apiBootstrapProfile(input?: {
+  name?: string;
+  preferredLanguage?: LanguageCode;
+}): Promise<{ user: User; businesses: Business[] }> {
+  const data = await apiFetch<{ user: ApiUser; businesses: ApiBusiness[] }>(
+    '/auth/bootstrap',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        name: input?.name,
+        preferredLanguage: input?.preferredLanguage,
+      }),
+    },
+  );
+  return {
+    user: mapUser(data.user),
+    businesses: (data.businesses ?? []).map(mapBusiness),
+  };
+}
+
+export async function apiAuthMe(): Promise<{ user: User; businesses: Business[] }> {
+  const data = await apiFetch<{ user: ApiUser; businesses: ApiBusiness[] }>('/auth/me');
+  return {
+    user: mapUser(data.user),
+    businesses: (data.businesses ?? []).map(mapBusiness),
+  };
+}
+
+export async function apiCreateBusiness(input: {
+  name: string;
+  category?: string;
+  location?: string;
+  phone?: string;
+  currency?: string;
+  preferredLanguage?: LanguageCode;
+  starterProducts?: Array<{ name: string; unitPrice: number; available: number }>;
+  inventoryNotes?: string;
+}): Promise<{ user: User; business: Business }> {
+  const data = await apiFetch<{ user: ApiUser; business: ApiBusiness }>(
+    '/auth/businesses',
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+    },
+  );
+  return {
+    user: mapUser(data.user),
+    business: mapBusiness(data.business),
+  };
+}
+
+export async function apiUpdateBusiness(input: {
+  name?: string;
+  category?: string;
+  location?: string;
+  phone?: string;
+  currency?: string;
+  preferredLanguage?: LanguageCode;
+}): Promise<Business> {
+  const businessId = resolveBusinessId();
+  const data = await apiFetch<{ business: ApiBusiness }>(
+    `/businesses/${businessId}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    },
+  );
+  return mapBusiness(data.business);
+}
+
+export async function apiExtract(input: {
+  source: CaptureSource;
+  text?: string;
+  sampleId?: string;
+  imageBase64?: string;
+  mimeType?: string;
+}): Promise<PendingExtraction> {
+  const businessId = resolveBusinessId();
+  const data = await apiFetch<{
+    extractionId: string;
+    status: string;
+    source: CaptureSource;
+    sourceText: string;
+    fields: ExtractedFields;
+  }>('/extract', {
+    method: 'POST',
+    body: JSON.stringify({
+      businessId,
+      source: input.source,
+      text: input.text,
+      sampleId: input.sampleId,
+      imageBase64: input.imageBase64,
+      mimeType: input.mimeType,
+    }),
+  });
+
+  return {
+    id: data.extractionId,
+    source: data.source,
+    sourceLabel: `API · ${data.source}`,
+    sourceText: data.sourceText,
+    fields: data.fields,
+    status: 'unconfirmed',
+  };
+}
+
+export async function apiApprove(input: {
+  extractionId: string;
+  fields: ExtractedFields;
+  sourceText?: string;
+  sourceLabel?: string;
+}): Promise<{ orderId: string }> {
+  const businessId = resolveBusinessId();
+  const data = await apiFetch<{ ok: boolean; orderId: string }>(
+    `/extractions/${input.extractionId}/approve`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        businessId,
+        fields: input.fields,
+        sourceText: input.sourceText,
+        sourceLabel: input.sourceLabel,
+      }),
+    },
+  );
+  return { orderId: data.orderId };
+}
+
+export async function apiReject(extractionId: string): Promise<void> {
+  await apiFetch(`/extractions/${extractionId}/reject`, {
+    method: 'POST',
+    body: JSON.stringify({ businessId: resolveBusinessId() }),
+  });
+}
+
+type ApiProduct = Product & { businessId?: string };
+type ApiCustomer = Customer & { businessId?: string };
+type ApiOrder = Order & { businessId?: string; items: Order['items'] };
+type ApiMemory = {
+  id: string;
+  kind: string;
+  content: string;
+  trustLevel: string;
+  title?: string;
+  orderId?: string;
+  createdAt: string;
+};
+
+export async function apiFetchBusinessBundle(): Promise<{
+  products: Product[];
+  customers: Customer[];
+  orders: Order[];
+  memories: MemoryNote[];
+  conversations: ApprovedConversation[];
+}> {
+  const bid = resolveBusinessId();
+  const [productsRes, customersRes, ordersRes, memoriesRes, conversationsRes] =
+    await Promise.all([
+      apiFetch<{ products: ApiProduct[] }>(`/businesses/${bid}/products`),
+      apiFetch<{ customers: ApiCustomer[] }>(`/businesses/${bid}/customers`),
+      apiFetch<{ orders: ApiOrder[] }>(`/businesses/${bid}/orders`),
+      apiFetch<{ memories: ApiMemory[] }>(`/businesses/${bid}/memories`),
+      apiFetch<{
+        conversations: Array<{
+          id: string;
+          sourceLabel: string;
+          sourceText: string;
+          createdAt: string;
+        }>;
+      }>(`/businesses/${bid}/conversations`).catch(() => ({ conversations: [] })),
+    ]);
+
+  return {
+    products: (productsRes.products ?? []).map((p) => ({
+      id: p.id,
+      name: p.name,
+      variant: p.variant,
+      unitPrice: Number(p.unitPrice),
+      available: Number(p.available),
+      reserved: Number(p.reserved),
+      lowStockThreshold: Number(p.lowStockThreshold),
+    })),
+    customers: (customersRes.customers ?? []).map((c) => ({
+      id: c.id,
+      name: c.name,
+      phone: c.phone,
+      balanceOwed: Number(c.balanceOwed),
+    })),
+    orders: (ordersRes.orders ?? []).map((o) => ({
+      id: o.id,
+      customerId: o.customerId,
+      customerName: o.customerName,
+      items: (o.items ?? []).map((i) => ({
+        productId: i.productId ?? 'unknown',
+        productName: i.productName,
+        variant: i.variant,
+        quantity: Number(i.quantity),
+        unitPrice: Number(i.unitPrice),
+        lineTotal: Number(i.lineTotal),
+      })),
+      total: Number(o.total),
+      amountPaid: Number(o.amountPaid),
+      balance: Number(o.balance),
+      paymentStatus: o.paymentStatus,
+      orderStatus: o.orderStatus,
+      source: o.source,
+      createdAt: o.createdAt,
+      notes: o.notes,
+    })),
+    memories: (memoriesRes.memories ?? []).map((m) => ({
+      id: m.id,
+      title: m.title ?? m.kind,
+      body: m.content,
+      trust: m.trustLevel === 'confirmed' ? 'confirmed' : 'suggested',
+      source: m.kind,
+      createdAt: m.createdAt,
+      orderId: m.orderId,
+    })),
+    conversations: (conversationsRes.conversations ?? []).map((c) => ({
+      id: c.id,
+      sourceLabel: c.sourceLabel,
+      sourceText: c.sourceText,
+      createdAt: c.createdAt,
+    })),
+  };
+}
+
+export async function apiChat(question: string, language?: string) {
+  return apiFetch<{ text: string; evidence: string; intent: string }>(
+    `/businesses/${resolveBusinessId()}/chat`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ question, language }),
+    },
+  );
+}
+
+export async function apiRecordPayment(
+  orderId: string,
+  amount: number,
+  method: 'cash' | 'transfer' | 'pos' | 'other' = 'cash',
+) {
+  const bid = resolveBusinessId();
+  return apiFetch<{ ok: boolean }>(`/businesses/${bid}/orders/${orderId}/payments`, {
+    method: 'POST',
+    body: JSON.stringify({ amount, method }),
+  });
+}
+
+export async function apiCancelOrder(orderId: string) {
+  const bid = resolveBusinessId();
+  return apiFetch<{ ok: boolean }>(`/businesses/${bid}/orders/${orderId}/cancel`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+}
+
+export async function apiAddProduct(input: {
+  name: string;
+  variant?: string;
+  unitPrice: number;
+  available: number;
+  lowStockThreshold?: number;
+}) {
+  const bid = resolveBusinessId();
+  return apiFetch<{
+    product: {
+      id: string;
+      name: string;
+      variant?: string;
+      unitPrice: number;
+      available: number;
+      reserved: number;
+      lowStockThreshold: number;
+    };
+  }>(`/businesses/${bid}/products`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function apiTts(input: {
+  text: string;
+  language?: string;
+  voice?: string;
+}): Promise<
+  | { supported: true; mimeType: string; audioBase64: string; voice: string }
+  | { supported: false; reason: string; audioBase64: null }
+> {
+  return apiFetch('/tts', {
+    method: 'POST',
+    body: JSON.stringify({
+      businessId: resolveBusinessId(),
+      text: input.text,
+      language: input.language ?? 'en',
+      voice: input.voice,
+    }),
+  });
+}
+
+export async function apiStt(input: {
+  audioBase64: string;
+  mimeType?: string;
+  languageHint?: string;
+}): Promise<{
+  originalText: string;
+  englishText: string;
+  language: LanguageCode;
+}> {
+  return apiFetch('/stt', {
+    method: 'POST',
+    body: JSON.stringify({
+      businessId: resolveBusinessId(),
+      audioBase64: input.audioBase64,
+      mimeType: input.mimeType,
+      language: input.languageHint,
+    }),
+  });
+}
