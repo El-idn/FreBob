@@ -16,27 +16,21 @@ Do not commit secrets. `.env` is gitignored.
 
 ## Deploy to Vercel
 
-1. Push this `web/` repo to GitHub (e.g. `El-idn/FreBob_Web`).
-2. Import the repo at [vercel.com/new](https://vercel.com/new).
-3. Framework preset should be **TanStack Start** (`vercel.json` sets this).
-4. Add environment variables (Production + Preview):
+This is the **TanStack Start web app** (not Expo / React Native Web).
+
+1. Import [El-idn/FreBob](https://github.com/El-idn/FreBob) at [vercel.com/new](https://vercel.com/new).
+2. **Root Directory must be `web`** (Settings → General → Root Directory).  
+   If Root Directory is `.` (repo root), Vercel builds the Expo mobile app and the site returns **404 NOT_FOUND**.
+3. Framework preset: **TanStack Start** (`vercel.json`).
+4. Clear any custom **Output Directory** override (leave empty / Framework default). A wrong `dist` override also causes 404.
+5. Env vars (Production + Preview):
    - `VITE_SUPABASE_URL`
    - `VITE_SUPABASE_PUBLISHABLE_KEY`
    - `SUPABASE_URL`
    - `SUPABASE_PUBLISHABLE_KEY`
-5. Deploy.
+6. Redeploy after changing Root Directory or env.
 
-Or from this folder with the CLI:
-
-```bash
-npx vercel login
-npx vercel link
-npx vercel env add VITE_SUPABASE_URL
-npx vercel env add VITE_SUPABASE_PUBLISHABLE_KEY
-npx vercel env add SUPABASE_URL
-npx vercel env add SUPABASE_PUBLISHABLE_KEY
-npx vercel --prod
-```
+`vite.config.ts` sets Nitro `preset: "vercel"` so the SSR build targets Vercel Functions (not Cloudflare).
 
 ## Relationship to mobile
 
