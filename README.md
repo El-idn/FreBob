@@ -26,7 +26,7 @@ npx expo start --clear
 
 ## Android build (EAS)
 
-Requires an [Expo](https://expo.dev) account. From `mobile/`:
+Requires an [Expo](https://expo.dev) account. From `mobile/` (repo root on GitHub):
 
 ```bash
 npx eas-cli login
@@ -39,6 +39,12 @@ npm run build:preview
 
 `eas.json` already sets `EXPO_PUBLIC_API_URL` (Render) and `EXPO_PUBLIC_UI_PREVIEW=0`. Preview builds produce an installable **APK**.
 
+## Web on Render
+
+The TanStack web UI lives in [`web/`](./web). Deploy via Blueprint ([`render.yaml`](./render.yaml)) or a Web Service with **Root Directory `web`**, `NITRO_PRESET=render_com`, and Supabase env vars. Details: [`web/README.md`](./web/README.md).
+
+Vercel remains optional (set `NITRO_PRESET=vercel` there).
+
 ## Stack
 
-Expo Router · TypeScript · Zustand + AsyncStorage · Supabase Auth · FreBob API on Render · EAS Build
+Expo Router · TypeScript · Zustand + AsyncStorage · Supabase Auth · FreBob API on Render · EAS Build · Web on Render/Vercel

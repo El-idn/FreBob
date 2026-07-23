@@ -1,6 +1,5 @@
 // @lovable.dev/vite-tanstack-config already includes TanStack Start, React, Tailwind,
-// tsconfig paths, and Nitro. Default Nitro target in Lovable templates is often Cloudflare —
-// override to Vercel so SSR routes deploy as Vercel Functions (avoids platform 404 NOT_FOUND).
+// tsconfig paths, and Nitro. Preset is env-driven so one codebase can deploy to Render or Vercel.
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 
 export default defineConfig({
@@ -9,6 +8,8 @@ export default defineConfig({
     server: { entry: "server" },
   },
   nitro: {
-    preset: "vercel",
+    // Render: NITRO_PRESET=render_com (or node-server)
+    // Vercel: NITRO_PRESET=vercel
+    preset: process.env.NITRO_PRESET || "node-server",
   },
 });

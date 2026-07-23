@@ -1,6 +1,6 @@
 # FreBob web UI
 
-TanStack Start + Tailwind app (from Lovable). Deploys to **Vercel** with Nitro.
+TanStack Start + Tailwind app (from Lovable). Deploys to **Render** (Node + Nitro) or **Vercel**.
 
 ## Run locally
 
@@ -14,24 +14,47 @@ npm run dev
 
 Do not commit secrets. `.env` is gitignored.
 
-## Deploy to Vercel
+## Deploy to Render (recommended for SSR Node)
 
 This is the **TanStack Start web app** (not Expo / React Native Web).
 
-1. Import [El-idn/FreBob](https://github.com/El-idn/FreBob) at [vercel.com/new](https://vercel.com/new).
-2. **Root Directory must be `web`** (Settings → General → Root Directory).  
-   If Root Directory is `.` (repo root), Vercel builds the Expo mobile app and the site returns **404 NOT_FOUND**.
-3. Framework preset: **TanStack Start** (`vercel.json`).
-4. Clear any custom **Output Directory** override (leave empty / Framework default). A wrong `dist` override also causes 404.
-5. Env vars (Production + Preview):
+### Option A — Blueprint (`render.yaml` at FreBob repo root)
+
+1. In Render: **New → Blueprint** → select [El-idn/FreBob](https://github.com/El-idn/FreBob).
+2. Creates `frebob-web` with Root Directory `web`, `NITRO_PRESET=render_com`.
+3. Set these env vars in the dashboard (sync: false in yaml):
    - `VITE_SUPABASE_URL`
    - `VITE_SUPABASE_PUBLISHABLE_KEY`
    - `SUPABASE_URL`
    - `SUPABASE_PUBLISHABLE_KEY`
-6. Redeploy after changing Root Directory or env.
+4. Deploy and open the Render URL.
 
-`vite.config.ts` sets Nitro `preset: "vercel"` so the SSR build targets Vercel Functions (not Cloudflare).
+### Option B — Manual Web Service
+
+| Setting | Value |
+|--------|--------|
+| Repo | `El-idn/FreBob` |
+| Root Directory | `web` |
+| Runtime | Node |
+| Build | `npm install && npm run build` |
+| Start | `npm start` (`node .output/server/index.mjs`) |
+| `NITRO_PRESET` | `render_com` |
+| `NODE_VERSION` | `20` |
+
+`vite.config.ts` uses `process.env.NITRO_PRESET || "node-server"` so Render gets a Node server under `.output/server/`.
+
+### CORS (API)
+
+If the browser calls the FreBob API on Render, add the web origin to the API service `CORS_ORIGINS` (comma-separated), e.g. `https://frebob-web.onrender.com`.
+
+## Deploy to Vercel (optional)
+
+1. Import [El-idn/FreBob](https://github.com/El-idn/FreBob) at [vercel.com/new](https://vercel.com/new).
+2. **Root Directory must be `web`**.
+3. Framework: **TanStack Start**; set env `NITRO_PRESET=vercel`.
+4. Same Supabase env vars as above.
+5. Clear any custom Output Directory override.
 
 ## Relationship to mobile
 
-Design tokens here (`src/styles.css`) are the brand source. The Expo app under `../mobile` uses the same purple/orange system and talks to the FreBob API on Render + Supabase Auth.
+Design tokens here (`src/styles.css`) are the brand source. The Expo app uses the same purple/orange system and talks to the FreBob API on Render + Supabase Auth.

@@ -1,5 +1,20 @@
-# This repo root is the Expo mobile app.
-# Vercel must use Root Directory = "web" for the TanStack Start site.
-# If Root Directory is left as ".", you will get 404 NOT_FOUND.
-#
-# Do not add a root vercel.json that builds Expo as a website.
+# Deploying FreBob from this repo
+
+## Mobile (Expo)
+
+EAS Build — see `eas.json` and `README.md`.
+
+## Web (TanStack Start) on Render
+
+Use root [`render.yaml`](./render.yaml) (Blueprint) or create a Web Service with:
+
+- **Root Directory:** `web`
+- **Build:** `npm install && npm run build`
+- **Start:** `npm start`
+- **Env:** `NITRO_PRESET=render_com`, `NODE_VERSION=20`, plus Supabase keys (see `web/README.md`)
+
+Do **not** leave Root Directory as `.` — that is the Expo app and will not serve the web UI.
+
+## Web on Vercel (optional)
+
+Root Directory `web`, Framework TanStack Start, `NITRO_PRESET=vercel`. See `web/README.md`.
