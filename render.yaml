@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: frebob-web
+    runtime: static
+    buildCommand: npm ci && npx expo export -p web
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: EXPO_PUBLIC_API_URL
+        value: https://frebob-backend.onrender.com/v1
+      - key: EXPO_PUBLIC_UI_PREVIEW
+        value: "0"
+      - key: EXPO_PUBLIC_SUPABASE_URL
+        sync: false
+      - key: EXPO_PUBLIC_SUPABASE_ANON_KEY
+        sync: false

@@ -43,3 +43,5 @@ yarn-error.*
 
 
 FreBob_Master_PRD_v5.0
+.vercel
+.env*

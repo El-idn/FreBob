@@ -49,8 +49,8 @@ npm run web
 # open http://localhost:8081
 ```
 
-
+**Production web** deploys as a Render Static Site (`frebob-web`) — see [`RENDER.md`](./RENDER.md).
 
 ## Stack
 
-Expo Router · TypeScript · Zustand + AsyncStorage · Supabase Auth · FreBob API on Render · EAS Build · Expo web (React Native Web)
+Expo Router · TypeScript · Zustand + AsyncStorage · Supabase Auth · FreBob API on Render · Expo web on Render Static Site · EAS Build

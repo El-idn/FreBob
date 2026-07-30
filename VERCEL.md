@@ -1,86 +1,17 @@
-# Deploy Expo web on Vercel
+# Vercel (optional)
 
-This repo is the FreBob **Expo** app (mobile + React Native Web). There is no separate TanStack web app.
+**Primary web host is Render** — see [`RENDER.md`](./RENDER.md).
 
-## Local web
+This repo still includes [`vercel.json`](./vercel.json) if you ever want a Vercel alternate. Prefer the Render Static Site (`frebob-web`) so the frontend sits next to `frebob-backend` on the same platform.
 
-```bash
-npm run web
-# http://localhost:8081
-```
+## If you still deploy to Vercel
 
+1. Import **`El-idn/FreBob`** on Vercel (framework Other; config from `vercel.json`).
+2. Set build-time env: `EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`, `EXPO_PUBLIC_UI_PREVIEW=0`.
+3. Add the Vercel URL to Supabase Auth redirect allow list and to API `CORS_ORIGINS` if not `*`.
 
-
-## Production export (what Vercel runs)
-
-[`app.json`](app.json) uses `expo.web.output: "single"` (SPA) so dynamic routes work without `generateStaticParams`.
+Local export:
 
 ```bash
 npm run export:web
-# → dist/
 ```
-
-[`vercel.json`](vercel.json) sets:
-
-| Setting | Value |
-| --- | --- |
-| Build command | `npx expo export -p web` |
-| Output directory | `dist` |
-| Framework | Other (`null`) |
-| Rewrites | `/:path*` → `/` (SPA deep links) |
-
-## Connect GitHub → Vercel
-
-1. Import **`El-idn/FreBob`** on [vercel.com](https://vercel.com) (repo root = this Expo app).
-2. Framework preset: **Other** (config comes from `vercel.json`).
-3. Add environment variables for **Production** and **Preview**:
-
-| Variable | Example |
-| --- | --- |
-| `EXPO_PUBLIC_API_URL` | `https://frebob-backend.onrender.com/v1` |
-| `EXPO_PUBLIC_SUPABASE_URL` | `https://….supabase.co` |
-| `EXPO_PUBLIC_SUPABASE_ANON_KEY` | anon public key |
-| `EXPO_PUBLIC_UI_PREVIEW` | `0` |
-
-Do **not** commit `.env`. Use Vercel Project Settings → Environment Variables (same values as `.env.example` / EAS).
-
-4. Deploy. Open the `*.vercel.app` URL.
-
-### CLI (optional)
-
-```bash
-npx vercel
-npx vercel --prod
-```
-
-## After first deploy
-
-### Supabase Auth URLs
-
-In Supabase → **Authentication → URL configuration**:
-
-- **Site URL**: your production Vercel URL (e.g. `https://frebob.vercel.app`)
-- **Redirect allow list**: production URL and, if you use previews, `https://*-….vercel.app` / your preview pattern
-
-Needed for sign-in / reset-password in the browser.
-
-### Render API CORS
-
-If `CORS_ORIGINS` on Render is not `*`, add your Vercel origin(s), e.g.:
-
-```text
-https://your-app.vercel.app,https://your-app-git-main-….vercel.app
-```
-
-If production already allows `*`, no change is required.
-
-## Smoke checks
-
-- Login or Explore Demo loads.
-- Dashboard sync reaches Render without CORS errors.
-- Refresh on a deep path (e.g. `/settings`) does not 404.
-- Ask Bob works when Gemini credits are healthy.
-
-## Mobile (EAS)
-
-Android/iOS builds remain via EAS — see `eas.json` and `README.md`.
