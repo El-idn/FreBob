@@ -1,8 +1,11 @@
+import 'react-native-gesture-handler';
+
 import { ReactNode, useEffect } from 'react';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, View } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { apiBootstrapProfile, isApiEnabled } from '@/src/lib/api';
 import { getSessionInfo, isSupabaseAuthEnabled } from '@/src/lib/auth';
 import { isUiPreview } from '@/src/lib/preview';
@@ -197,22 +200,24 @@ function AuthGate({ children }: { children: ReactNode }) {
 
 export default function RootLayout() {
   return (
-    <AuthGate>
-      <StatusBar style="dark" />
-      <Stack
-        screenOptions={{
-          headerStyle: { backgroundColor: colors.primary },
-          headerTintColor: colors.white,
-          headerTitleStyle: { fontWeight: '700' },
-          contentStyle: { backgroundColor: colors.background },
-          headerShadowVisible: false,
-        }}>
-        <Stack.Screen name="index" options={{ headerShown: false }} />
-        <Stack.Screen name="(auth)" options={{ headerShown: false }} />
-        <Stack.Screen name="(onboarding)" options={{ headerShown: false }} />
-        <Stack.Screen name="(app)" options={{ headerShown: false }} />
-        <Stack.Screen name="review" options={{ title: 'Review extraction' }} />
-      </Stack>
-    </AuthGate>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <AuthGate>
+        <StatusBar style="dark" />
+        <Stack
+          screenOptions={{
+            headerStyle: { backgroundColor: colors.primary },
+            headerTintColor: colors.white,
+            headerTitleStyle: { fontWeight: '700' },
+            contentStyle: { backgroundColor: colors.background },
+            headerShadowVisible: false,
+          }}>
+          <Stack.Screen name="index" options={{ headerShown: false }} />
+          <Stack.Screen name="(auth)" options={{ headerShown: false }} />
+          <Stack.Screen name="(onboarding)" options={{ headerShown: false }} />
+          <Stack.Screen name="(app)" options={{ headerShown: false }} />
+          <Stack.Screen name="review" options={{ title: 'Review extraction' }} />
+        </Stack>
+      </AuthGate>
+    </GestureHandlerRootView>
   );
 }

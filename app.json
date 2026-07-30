@@ -52,7 +52,8 @@
           "photosPermission": "Allow FreBob to access photos so you can upload receipts.",
           "cameraPermission": "Allow FreBob to use the camera to scan receipts."
         }
-      ]
+      ],
+      "expo-web-browser"
     ],
     "experiments": {
       "typedRoutes": true
