@@ -4,17 +4,6 @@
     "appVersionSource": "remote"
   },
   "build": {
-    "development": {
-      "developmentClient": true,
-      "distribution": "internal",
-      "android": {
-        "buildType": "apk"
-      },
-      "env": {
-        "EXPO_PUBLIC_API_URL": "https://frebob-backend.onrender.com/v1",
-        "EXPO_PUBLIC_UI_PREVIEW": "0"
-      }
-    },
     "preview": {
       "distribution": "internal",
       "android": {
@@ -22,7 +11,9 @@
       },
       "env": {
         "EXPO_PUBLIC_API_URL": "https://frebob-backend.onrender.com/v1",
-        "EXPO_PUBLIC_UI_PREVIEW": "0"
+        "EXPO_PUBLIC_UI_PREVIEW": "0",
+        "EXPO_PUBLIC_SUPABASE_URL": "https://xatdofsqknqbcdznrilq.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhhdGRvZnNxa25xYmNkem5yaWxxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ3MzI4MjgsImV4cCI6MjEwMDMwODgyOH0.fX3VePznkzhsQCCSzcRGVck89Jy165ZLci0gIm9me9U"
       }
     },
     "production": {
@@ -32,7 +23,22 @@
       },
       "env": {
         "EXPO_PUBLIC_API_URL": "https://frebob-backend.onrender.com/v1",
-        "EXPO_PUBLIC_UI_PREVIEW": "0"
+        "EXPO_PUBLIC_UI_PREVIEW": "0",
+        "EXPO_PUBLIC_SUPABASE_URL": "https://xatdofsqknqbcdznrilq.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhhdGRvZnNxa25xYmNkem5yaWxxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ3MzI4MjgsImV4cCI6MjEwMDMwODgyOH0.fX3VePznkzhsQCCSzcRGVck89Jy165ZLci0gIm9me9U"
+      }
+    },
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://frebob-backend.onrender.com/v1",
+        "EXPO_PUBLIC_UI_PREVIEW": "0",
+        "EXPO_PUBLIC_SUPABASE_URL": "https://xatdofsqknqbcdznrilq.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhhdGRvZnNxa25xYmNkem5yaWxxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ3MzI4MjgsImV4cCI6MjEwMDMwODgyOH0.fX3VePznkzhsQCCSzcRGVck89Jy165ZLci0gIm9me9U"
       }
     }
   },

@@ -1,26 +1,19 @@
 import { useMemo, useState } from 'react';
-import {
-  Modal,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
+import { Enter, EnterFade, EnterUp, SectionLabel, StatusBadge } from '@/src/components/atoms';
 import {
   DashEmptyState,
-  Enter,
-  EnterFade,
-  EnterUp,
-  PageCanvas,
+  GradientMetricHero,
+  HeroPill,
+  HeroPillRow,
   PeriodTabs,
   SearchField,
-  SectionLabel,
-  StatusBadge,
-} from '@/src/components/dash';
-import { Button } from '@/src/components/ui/Button';
-import { Field } from '@/src/components/ui/Primitives';
+  SheetModal,
+} from '@/src/components/molecules';
+import { PageCanvas } from '@/src/components/organisms';
+import { Button } from '@/src/components/atoms/Button';
+import { Field } from '@/src/components/molecules';
 import { showAlert } from '@/src/lib/alert';
 import { formatNaira } from '@/src/lib/money';
 import { useAppStore } from '@/src/store/appStore';
@@ -111,40 +104,19 @@ export default function InventoryScreen() {
       ) : null}
 
       <EnterUp delay={80}>
-        <LinearGradient
-          colors={['#5A2ABF', '#4B1FA6', '#3A1685']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={styles.hero}>
-          <View style={styles.heroOrb} />
-          <Text style={styles.heroEyebrow}>Stock value</Text>
-          <Text style={styles.heroValue}>{formatNaira(stockValue)}</Text>
-          <Text style={styles.heroMeta}>
-            {products.length} product{products.length === 1 ? '' : 's'} on the shelf
-          </Text>
-          <View style={styles.heroPills}>
-            <View style={[styles.heroPill, watchCount > 0 && styles.heroPillWarn]}>
-              <Text
-                style={[
-                  styles.heroPillLabel,
-                  watchCount > 0 && styles.heroPillLabelDark,
-                ]}>
-                Need attention
-              </Text>
-              <Text
-                style={[
-                  styles.heroPillValue,
-                  watchCount > 0 && styles.heroPillValueDark,
-                ]}>
-                {watchCount}
-              </Text>
-            </View>
-            <View style={styles.heroPill}>
-              <Text style={styles.heroPillLabel}>Out of stock</Text>
-              <Text style={styles.heroPillValue}>{outCount}</Text>
-            </View>
-          </View>
-        </LinearGradient>
+        <GradientMetricHero
+          eyebrow="Stock value"
+          value={formatNaira(stockValue)}
+          meta={`${products.length} product${products.length === 1 ? '' : 's'} on the shelf`}>
+          <HeroPillRow>
+            <HeroPill
+              label="Need attention"
+              value={String(watchCount)}
+              tone={watchCount > 0 ? 'warn' : 'glass'}
+            />
+            <HeroPill label="Out of stock" value={String(outCount)} />
+          </HeroPillRow>
+        </GradientMetricHero>
       </EnterUp>
 
       <Enter delay={140}>
@@ -244,36 +216,31 @@ export default function InventoryScreen() {
         </>
       ) : null}
 
-      <Modal visible={showAdd} animationType="slide" transparent onRequestClose={() => setShowAdd(false)}>
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Add product</Text>
-            <Field label="Name" value={name} onChangeText={setName} placeholder="e.g. Samsung A15" />
-            <Field label="Variant (optional)" value={variant} onChangeText={setVariant} placeholder="e.g. 128GB" />
-            <Field
-              label="Unit price (₦)"
-              value={price}
-              onChangeText={setPrice}
-              keyboardType="number-pad"
-              placeholder="185000"
-            />
-            <Field
-              label="Opening quantity"
-              value={qty}
-              onChangeText={setQty}
-              keyboardType="number-pad"
-            />
-            <Field
-              label="Low-stock threshold"
-              value={threshold}
-              onChangeText={setThreshold}
-              keyboardType="number-pad"
-            />
-            <Button title="Save product" onPress={submitAdd} />
-            <Button title="Cancel" variant="ghost" onPress={() => setShowAdd(false)} />
-          </View>
-        </View>
-      </Modal>
+      <SheetModal visible={showAdd} onClose={() => setShowAdd(false)} title="Add product">
+        <Field label="Name" value={name} onChangeText={setName} placeholder="e.g. Samsung A15" />
+        <Field label="Variant (optional)" value={variant} onChangeText={setVariant} placeholder="e.g. 128GB" />
+        <Field
+          label="Unit price (₦)"
+          value={price}
+          onChangeText={setPrice}
+          keyboardType="number-pad"
+          placeholder="185000"
+        />
+        <Field
+          label="Opening quantity"
+          value={qty}
+          onChangeText={setQty}
+          keyboardType="number-pad"
+        />
+        <Field
+          label="Low-stock threshold"
+          value={threshold}
+          onChangeText={setThreshold}
+          keyboardType="number-pad"
+        />
+        <Button title="Save product" onPress={submitAdd} />
+        <Button title="Cancel" variant="ghost" onPress={() => setShowAdd(false)} />
+      </SheetModal>
     </PageCanvas>
   );
 }
@@ -321,77 +288,6 @@ const styles = StyleSheet.create({
   },
   bannerText: { color: colors.success, fontWeight: '700', flex: 1 },
   bannerDismiss: { color: colors.success, fontSize: 12, fontWeight: '700' },
-  hero: {
-    borderRadius: radii.xxl,
-    padding: spacing.lg,
-    gap: 6,
-    overflow: 'hidden',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255,255,255,0.18)',
-    shadowColor: '#2A0F66',
-    shadowOpacity: 0.35,
-    shadowRadius: 20,
-    shadowOffset: { width: 0, height: 10 },
-    elevation: 8,
-  },
-  heroOrb: {
-    position: 'absolute',
-    width: 140,
-    height: 140,
-    borderRadius: 70,
-    right: -30,
-    top: -40,
-    backgroundColor: 'rgba(247, 147, 30, 0.22)',
-  },
-  heroEyebrow: {
-    color: 'rgba(255,255,255,0.72)',
-    fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 1.2,
-    textTransform: 'uppercase',
-  },
-  heroValue: {
-    color: colors.white,
-    fontSize: 34,
-    fontWeight: '800',
-    letterSpacing: -1,
-    lineHeight: 40,
-  },
-  heroMeta: {
-    color: 'rgba(255,255,255,0.78)',
-    fontSize: 13,
-    fontWeight: '500',
-    marginBottom: 8,
-  },
-  heroPills: { flexDirection: 'row', gap: 10, marginTop: 4 },
-  heroPill: {
-    flex: 1,
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    borderRadius: radii.md,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.2)',
-  },
-  heroPillWarn: {
-    backgroundColor: colors.accentLight,
-    borderColor: 'rgba(247, 147, 30, 0.45)',
-  },
-  heroPillLabel: {
-    color: 'rgba(255,255,255,0.75)',
-    fontSize: 11,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
-  },
-  heroPillLabelDark: { color: colors.accentDark },
-  heroPillValue: {
-    color: colors.white,
-    fontSize: 18,
-    fontWeight: '800',
-    marginTop: 2,
-  },
-  heroPillValueDark: { color: colors.accentDark },
   count: { ...typography.caption, color: colors.textMuted, fontWeight: '600' },
   panel: {
     backgroundColor: colors.surface,
@@ -457,27 +353,5 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     backgroundColor: colors.primary,
     marginTop: 6,
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: colors.overlay,
-    justifyContent: 'flex-end',
-  },
-  modalCard: {
-    backgroundColor: colors.surface,
-    borderTopLeftRadius: radii.xxl,
-    borderTopRightRadius: radii.xxl,
-    padding: spacing.lg,
-    gap: spacing.md,
-    maxHeight: '90%',
-    borderWidth: 1.5,
-    borderColor: 'rgba(75, 31, 166, 0.2)',
-    borderBottomWidth: 0,
-  },
-  modalTitle: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: colors.primary,
-    letterSpacing: -0.4,
   },
 });

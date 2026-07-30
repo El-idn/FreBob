@@ -2,17 +2,10 @@ import { router } from 'expo-router';
 import { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import {
-  Enter,
-  EnterFade,
-  KpiPill,
-  KpiPillRow,
-  PageCanvas,
-  SectionLabel,
-  StatusBadge,
-  SurfaceHeader,
-} from '@/src/components/dash';
-import { Button } from '@/src/components/ui/Button';
+import { Enter, EnterFade, SectionLabel, StatusBadge } from '@/src/components/atoms';
+import { KpiPill, KpiPillRow, SurfaceHeader } from '@/src/components/molecules';
+import { PageCanvas } from '@/src/components/organisms';
+import { Button } from '@/src/components/atoms/Button';
 import { formatNaira } from '@/src/lib/money';
 import { showAlert } from '@/src/lib/alert';
 import { useAppStore } from '@/src/store/appStore';

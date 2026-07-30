@@ -1,18 +1,11 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Badge } from '@/src/components/ui/Badge';
-import { Button } from '@/src/components/ui/Button';
-import {
-  DashEmptyState,
-  Enter,
-  EnterFade,
-  PageCanvas,
-  Panel,
-  SectionLabel,
-  StatusBadge,
-  SurfaceHeader,
-} from '@/src/components/dash';
+import { Badge } from '@/src/components/atoms/Badge';
+import { Button } from '@/src/components/atoms/Button';
+import { ChoiceChip, ChipGroup, Enter, EnterFade, SectionLabel, StatusBadge } from '@/src/components/atoms';
+import { DashEmptyState, Panel, SurfaceHeader } from '@/src/components/molecules';
+import { PageCanvas } from '@/src/components/organisms';
 import { showAlert } from '@/src/lib/alert';
 import { formatNaira } from '@/src/lib/money';
 import { useAppStore } from '@/src/store/appStore';
@@ -248,19 +241,17 @@ function ChipField({
         <Text style={typography.caption}>{label}</Text>
         {uncertain ? <Badge label="Needs confirmation" tone="warning" /> : null}
       </View>
-      <View style={styles.chips}>
-        {options.map((opt) => {
-          const on = value === opt;
-          return (
-            <Pressable
-              key={opt}
-              onPress={() => onChange(opt)}
-              style={[styles.chip, on && styles.chipOn]}>
-              <Text style={[styles.chipText, on && styles.chipTextOn]}>{opt}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
+      <ChipGroup>
+        {options.map((opt) => (
+          <ChoiceChip
+            key={opt}
+            label={opt}
+            selected={value === opt}
+            tone="soft"
+            onPress={() => onChange(opt)}
+          />
+        ))}
+      </ChipGroup>
     </View>
   );
 }
@@ -341,18 +332,6 @@ const styles = StyleSheet.create({
     borderColor: colors.accent,
     backgroundColor: 'rgba(247, 147, 30, 0.06)',
   },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: {
-    borderWidth: 1.5,
-    borderColor: 'rgba(75, 31, 166, 0.2)',
-    borderRadius: radii.full,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    backgroundColor: colors.background,
-  },
-  chipOn: { borderColor: colors.primary, backgroundColor: 'rgba(75,31,166,0.06)' },
-  chipText: { fontSize: 12, fontWeight: '600', color: colors.text },
-  chipTextOn: { color: colors.primary },
   summary: {
     marginTop: spacing.sm,
     gap: 6,

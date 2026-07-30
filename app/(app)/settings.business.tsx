@@ -1,15 +1,10 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
-import {
-  Enter,
-  EnterFade,
-  PageCanvas,
-  Panel,
-  SectionLabel,
-  SurfaceHeader,
-} from '@/src/components/dash';
-import { Button } from '@/src/components/ui/Button';
-import { Field } from '@/src/components/ui/Primitives';
+import { StyleSheet, Switch, Text, View } from 'react-native';
+import { ChoiceChip, ChipGroup, Enter, EnterFade, SectionLabel } from '@/src/components/atoms';
+import { Panel, SurfaceHeader } from '@/src/components/molecules';
+import { PageCanvas } from '@/src/components/organisms';
+import { Button } from '@/src/components/atoms/Button';
+import { Field } from '@/src/components/molecules';
 import { BUSINESS_CATEGORIES, CURRENCIES, LANGUAGES } from '@/src/data/constants';
 import { showAlert } from '@/src/lib/alert';
 import { useAppStore } from '@/src/store/appStore';
@@ -74,16 +69,17 @@ export default function BusinessSettingsScreen() {
           <Panel style={styles.panelGap}>
             <Field label="Business name" value={name} onChangeText={setName} />
             <Text style={typography.label}>Category</Text>
-            <View style={styles.chips}>
+            <ChipGroup>
               {BUSINESS_CATEGORIES.slice(0, 6).map((c) => (
-                <Pressable
+                <ChoiceChip
                   key={c}
+                  label={c}
+                  selected={category === c}
+                  tone="soft"
                   onPress={() => setCategory(c)}
-                  style={[styles.chip, category === c && styles.chipOn]}>
-                  <Text style={[styles.chipText, category === c && styles.chipTextOn]}>{c}</Text>
-                </Pressable>
+                />
               ))}
-            </View>
+            </ChipGroup>
             <Field label="Location" value={location} onChangeText={setLocation} />
             <Field
               label="WhatsApp business phone"
@@ -98,31 +94,29 @@ export default function BusinessSettingsScreen() {
           <SectionLabel>Regional</SectionLabel>
           <Panel style={styles.panelGap}>
             <Text style={typography.label}>Currency</Text>
-            <View style={styles.chips}>
+            <ChipGroup>
               {CURRENCIES.map((c) => (
-                <Pressable
+                <ChoiceChip
                   key={c.code}
+                  label={c.label}
+                  selected={currency === c.code}
+                  tone="soft"
                   onPress={() => setCurrency(c.code)}
-                  style={[styles.chip, currency === c.code && styles.chipOn]}>
-                  <Text style={[styles.chipText, currency === c.code && styles.chipTextOn]}>
-                    {c.label}
-                  </Text>
-                </Pressable>
+                />
               ))}
-            </View>
+            </ChipGroup>
             <Text style={[typography.label, { marginTop: 4 }]}>Language</Text>
-            <View style={styles.chips}>
+            <ChipGroup>
               {LANGUAGES.map((l) => (
-                <Pressable
+                <ChoiceChip
                   key={l.code}
+                  label={l.label}
+                  selected={language === l.code}
+                  tone="soft"
                   onPress={() => setLanguage(l.code as LanguageCode)}
-                  style={[styles.chip, language === l.code && styles.chipOn]}>
-                  <Text style={[styles.chipText, language === l.code && styles.chipTextOn]}>
-                    {l.label}
-                  </Text>
-                </Pressable>
+                />
               ))}
-            </View>
+            </ChipGroup>
           </Panel>
         </Enter>
 
@@ -190,21 +184,6 @@ const styles = StyleSheet.create({
   gridLarge: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' },
   half: { width: '48.5%' },
   panelGap: { gap: spacing.sm },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: {
-    borderWidth: 1,
-    borderColor: 'rgba(75, 31, 166, 0.12)',
-    borderRadius: radii.full,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    backgroundColor: 'rgba(75, 31, 166, 0.04)',
-  },
-  chipOn: {
-    borderColor: 'rgba(75, 31, 166, 0.28)',
-    backgroundColor: 'rgba(75, 31, 166, 0.1)',
-  },
-  chipText: { fontSize: 12, fontWeight: '600', color: colors.textMuted },
-  chipTextOn: { color: colors.primary, fontWeight: '700' },
   toggleRow: {
     flexDirection: 'row',
     alignItems: 'center',

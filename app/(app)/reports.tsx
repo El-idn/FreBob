@@ -1,20 +1,10 @@
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import {
-  DashEmptyState,
-  Enter,
-  EnterFade,
-  KpiPill,
-  KpiPillRow,
-  ListRow,
-  PageCanvas,
-  Panel,
-  PeriodTabs,
-  SectionLabel,
-  SurfaceHeader,
-} from '@/src/components/dash';
-import { Button } from '@/src/components/ui/Button';
+import { Enter, EnterFade, SectionLabel } from '@/src/components/atoms';
+import { DashEmptyState, KpiPill, KpiPillRow, ListRow, Panel, PeriodTabs, SurfaceHeader } from '@/src/components/molecules';
+import { PageCanvas } from '@/src/components/organisms';
+import { Button } from '@/src/components/atoms/Button';
 import { formatNaira, isToday } from '@/src/lib/money';
 import { useAppStore } from '@/src/store/appStore';
 import { showAlert } from '@/src/lib/alert';

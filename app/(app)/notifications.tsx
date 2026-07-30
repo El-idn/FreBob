@@ -2,16 +2,10 @@ import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import {
-  DashEmptyState,
-  Enter,
-  EnterFade,
-  PageCanvas,
-  Panel,
-  PeriodTabs,
-  SurfaceHeader,
-} from '@/src/components/dash';
-import { Button } from '@/src/components/ui/Button';
+import { Enter, EnterFade } from '@/src/components/atoms';
+import { DashEmptyState, Panel, PeriodTabs, SurfaceHeader } from '@/src/components/molecules';
+import { PageCanvas } from '@/src/components/organisms';
+import { Button } from '@/src/components/atoms/Button';
 import { useAppStore } from '@/src/store/appStore';
 import type { NotificationKind } from '@/src/types';
 import { colors, radii, typography } from '@/src/theme';

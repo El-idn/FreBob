@@ -1,5 +1,5 @@
 import { Stack } from 'expo-router';
-import { AppShell } from '@/src/components/nav/AppShell';
+import { AppShell } from '@/src/components/organisms/AppShell';
 
 export default function AppGroupLayout() {
   return (

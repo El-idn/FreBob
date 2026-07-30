@@ -1,17 +1,9 @@
 import { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import {
-  DashEmptyState,
-  Enter,
-  EnterFade,
-  PageCanvas,
-  Panel,
-  PeriodTabs,
-  SearchField,
-  StatusBadge,
-  SurfaceHeader,
-} from '@/src/components/dash';
-import { Button } from '@/src/components/ui/Button';
+import { Enter, EnterFade, StatusBadge } from '@/src/components/atoms';
+import { DashEmptyState, Panel, PeriodTabs, SearchField, SurfaceHeader } from '@/src/components/molecules';
+import { PageCanvas } from '@/src/components/organisms';
+import { Button } from '@/src/components/atoms/Button';
 import { useBreakpoint } from '@/src/hooks/useBreakpoint';
 import { formatNaira } from '@/src/lib/money';
 import { useAppStore } from '@/src/store/appStore';

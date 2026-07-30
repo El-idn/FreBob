@@ -9,17 +9,13 @@ import {
   View,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { Badge } from '@/src/components/ui/Badge';
-import { Button } from '@/src/components/ui/Button';
-import {
-  Enter,
-  EnterFade,
-  PageCanvas,
-  Panel,
-  RecordSourceCard,
-  SurfaceHeader,
-} from '@/src/components/dash';
-import { Field, LoadingBlock } from '@/src/components/ui/Primitives';
+import { Badge } from '@/src/components/atoms/Badge';
+import { Button } from '@/src/components/atoms/Button';
+import { ChoiceChip, ChipGroup, Enter, EnterFade } from '@/src/components/atoms';
+import { Panel, RecordSourceCard, SurfaceHeader } from '@/src/components/molecules';
+import { PageCanvas } from '@/src/components/organisms';
+import { LoadingBlock } from '@/src/components/atoms';
+import { Field } from '@/src/components/molecules';
 import { SEED_PRODUCTS, SMS_SAMPLES } from '@/src/data/seed';
 import { getWhatsappSamplesForBusiness } from '@/src/data/whatsappSamples';
 import { showAlert } from '@/src/lib/alert';
@@ -264,21 +260,19 @@ export default function AddRecordScreen() {
             </EnterFade>
             <Enter delay={60}>
               <Panel>
-                <View style={styles.chips}>
+                <ChipGroup>
                   {SEED_PRODUCTS.map((p) => (
-                    <Pressable
+                    <ChoiceChip
                       key={p.id}
+                      label={p.name}
+                      selected={productId === p.id}
                       onPress={() => {
                         setProductId(p.id);
                         setPaid(String(p.unitPrice));
                       }}
-                      style={[styles.chip, productId === p.id && styles.chipOn]}>
-                      <Text style={[styles.chipText, productId === p.id && styles.chipTextOn]}>
-                        {p.name}
-                      </Text>
-                    </Pressable>
+                    />
                   ))}
-                </View>
+                </ChipGroup>
                 <Field label="Customer name" value={customer} onChangeText={setCustomer} />
                 <Field label="Quantity" value={qty} onChangeText={setQty} keyboardType="number-pad" />
                 <Field
@@ -322,7 +316,7 @@ export default function AddRecordScreen() {
           title="Add a record"
           subtitle={
             isApiEnabled()
-              ? 'Connected to FreBob API — capture still needs your Approve.'
+              ? 'Connected to FreBob API — capture still needs your Approval.'
               : 'Pick a source — FreBob will organise the details for your review.'
           }
         />
@@ -394,18 +388,6 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
     elevation: 2,
   },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginBottom: spacing.sm },
-  chip: {
-    borderWidth: 1.5,
-    borderColor: 'rgba(75, 31, 166, 0.2)',
-    borderRadius: radii.full,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    backgroundColor: colors.surface,
-  },
-  chipOn: { backgroundColor: colors.primary, borderColor: colors.primary },
-  chipText: { fontWeight: '700', color: colors.text, fontSize: 13 },
-  chipTextOn: { color: colors.white },
   rowActions: { flexDirection: 'row', gap: spacing.sm },
   preview: {
     width: '100%',

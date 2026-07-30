@@ -1,8 +1,8 @@
 import { Redirect } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { BobAvatar } from '@/src/components/brand/BobAvatar';
-import { Wordmark } from '@/src/components/brand/Wordmark';
+import { BobAvatar } from '@/src/components/organisms/BobAvatar';
+import { Wordmark } from '@/src/components/organisms/Wordmark';
 import { useAppStore } from '@/src/store/appStore';
 import { colors, radii, spacing, typography } from '@/src/theme';
 

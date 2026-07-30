@@ -2,16 +2,18 @@ import { router } from 'expo-router';
 import { useEffect, useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import Animated, { FadeIn, FadeInDown, FadeInUp } from 'react-native-reanimated';
-import { BobAvatar } from '@/src/components/brand/BobAvatar';
-import { Wordmark } from '@/src/components/brand/Wordmark';
+import { BobAvatar } from '@/src/components/organisms/BobAvatar';
+import { Wordmark } from '@/src/components/organisms/Wordmark';
+import { SectionLabel, StatusBadge } from '@/src/components/atoms';
 import {
   ActivityRow,
-  PageCanvas,
-  SectionLabel,
-  StatusBadge,
-} from '@/src/components/dash';
+  GradientMetricHero,
+  KpiPill,
+  KpiPillRow,
+  Panel,
+} from '@/src/components/molecules';
+import { PageCanvas } from '@/src/components/organisms';
 import { useBreakpoint } from '@/src/hooks/useBreakpoint';
 import { isApiEnabled } from '@/src/lib/api';
 import { formatNaira, isToday } from '@/src/lib/money';
@@ -106,25 +108,15 @@ export default function DashboardScreen() {
       </Animated.View>
 
       <Animated.View entering={FadeInUp.delay(120).duration(480)}>
-        <LinearGradient
-          colors={['#5A2ABF', '#4B1FA6', '#3A1685']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={styles.hero}>
-          <View style={styles.heroOrb} />
-          <View style={styles.heroTop}>
-            <View>
-              <Text style={styles.heroEyebrow}>Today’s sales</Text>
-              <Text style={styles.heroValue}>{formatNaira(metrics.sales)}</Text>
-              <Text style={styles.heroMeta}>
-                {metrics.ordersToday} order{metrics.ordersToday === 1 ? '' : 's'} ·{' '}
-                {formatNaira(metrics.received)} received
-              </Text>
-            </View>
+        <GradientMetricHero
+          eyebrow="Today's sales"
+          value={formatNaira(metrics.sales)}
+          meta={`${metrics.ordersToday} order${metrics.ordersToday === 1 ? '' : 's'} · ${formatNaira(metrics.received)} received`}
+          topRight={
             <View style={styles.heroBob}>
               <BobAvatar size="md" />
             </View>
-          </View>
+          }>
           <Text style={styles.heroHint}>
             {metrics.pending > 0
               ? `${metrics.pending} order${metrics.pending === 1 ? '' : 's'} still need attention.`
@@ -144,30 +136,30 @@ export default function DashboardScreen() {
               <Ionicons name="arrow-forward" size={16} color={colors.white} />
             </Pressable>
           </View>
-        </LinearGradient>
+        </GradientMetricHero>
       </Animated.View>
 
-      <Animated.View
-        entering={FadeInUp.delay(180).duration(420)}
-        style={[styles.kpiRow, isLarge && styles.kpiRowLarge]}>
-        <KpiPill
-          label="Received"
-          value={formatNaira(metrics.received)}
-          onPress={() => router.push('/(app)/reports')}
-        />
-        <KpiPill
-          label="Outstanding"
-          value={formatNaira(metrics.outstanding)}
-          hint={metrics.owingCount ? `${metrics.owingCount} owing` : undefined}
-          accent
-          onPress={() => router.push('/(app)/orders')}
-        />
-        <KpiPill
-          label="Pending"
-          value={String(metrics.pending)}
-          hint="orders"
-          onPress={() => router.push('/(app)/orders')}
-        />
+      <Animated.View entering={FadeInUp.delay(180).duration(420)}>
+        <KpiPillRow>
+          <KpiPill
+            label="Received"
+            value={formatNaira(metrics.received)}
+            onPress={() => router.push('/(app)/reports')}
+          />
+          <KpiPill
+            label="Outstanding"
+            value={formatNaira(metrics.outstanding)}
+            hint={metrics.owingCount ? `${metrics.owingCount} owing` : undefined}
+            accent
+            onPress={() => router.push('/(app)/orders')}
+          />
+          <KpiPill
+            label="Pending"
+            value={String(metrics.pending)}
+            hint="orders"
+            onPress={() => router.push('/(app)/orders')}
+          />
+        </KpiPillRow>
       </Animated.View>
 
       <Animated.View entering={FadeInUp.delay(220).duration(420)}>
@@ -206,7 +198,7 @@ export default function DashboardScreen() {
           }>
           Stock watch
         </SectionLabel>
-        <View style={styles.panel}>
+        <Panel>
           {metrics.lowStock.length === 0 ? (
             <View style={styles.emptyRow}>
               <View style={styles.emptyIcon}>
@@ -219,12 +211,12 @@ export default function DashboardScreen() {
               <View
                 key={p.id}
                 style={[styles.stockRow, i === metrics.lowStock.length - 1 && styles.rowLast]}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.rowTitle}>
+                <View style={styles.stockBody}>
+                  <Text style={styles.rowTitle} numberOfLines={1}>
                     {p.name}
                     {p.variant ? ` · ${p.variant}` : ''}
                   </Text>
-                  <Text style={styles.rowMeta}>
+                  <Text style={styles.rowMeta} numberOfLines={1}>
                     {p.available} left · reorder at {p.lowStockThreshold}
                   </Text>
                 </View>
@@ -234,7 +226,7 @@ export default function DashboardScreen() {
               </View>
             ))
           )}
-        </View>
+        </Panel>
       </Animated.View>
 
       <Animated.View entering={FadeInUp.delay(300).duration(420)}>
@@ -246,7 +238,7 @@ export default function DashboardScreen() {
           }>
           Recent activity
         </SectionLabel>
-        <View style={styles.panel}>
+        <Panel>
           {recent.length === 0 ? (
             <View style={styles.emptyRow}>
               <View style={styles.emptyIcon}>
@@ -273,39 +265,14 @@ export default function DashboardScreen() {
                       {o.paymentStatus.replace('_', ' ')}
                     </StatusBadge>
                   }
+                  last={i === recent.length - 1}
                 />
               </Pressable>
             ))
           )}
-        </View>
+        </Panel>
       </Animated.View>
     </PageCanvas>
-  );
-}
-
-function KpiPill({
-  label,
-  value,
-  hint,
-  accent,
-  onPress,
-}: {
-  label: string;
-  value: string;
-  hint?: string;
-  accent?: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      style={({ pressed }) => [styles.kpi, pressed && styles.kpiPressed]}>
-      <Text style={styles.kpiLabel}>{label}</Text>
-      <Text style={[styles.kpiValue, accent && { color: colors.accentDark }]} numberOfLines={1}>
-        {value}
-      </Text>
-      {hint ? <Text style={styles.kpiHint}>{hint}</Text> : null}
-    </Pressable>
   );
 }
 
@@ -411,55 +378,6 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     marginTop: 2,
   },
-  hero: {
-    borderRadius: radii.xxl,
-    padding: spacing.lg,
-    gap: spacing.md,
-    overflow: 'hidden',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255,255,255,0.18)',
-    shadowColor: '#2A0F66',
-    shadowOpacity: 0.35,
-    shadowRadius: 20,
-    shadowOffset: { width: 0, height: 10 },
-    elevation: 8,
-  },
-  heroOrb: {
-    position: 'absolute',
-    width: 160,
-    height: 160,
-    borderRadius: 80,
-    right: -36,
-    top: -48,
-    backgroundColor: 'rgba(247, 147, 30, 0.22)',
-  },
-  heroTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    gap: spacing.md,
-  },
-  heroEyebrow: {
-    color: 'rgba(255,255,255,0.72)',
-    fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 1.2,
-    textTransform: 'uppercase',
-    marginBottom: 6,
-  },
-  heroValue: {
-    color: colors.white,
-    fontSize: 34,
-    fontWeight: '800',
-    letterSpacing: -1,
-    lineHeight: 40,
-  },
-  heroMeta: {
-    color: 'rgba(255,255,255,0.78)',
-    fontSize: 13,
-    marginTop: 6,
-    fontWeight: '500',
-  },
   heroBob: {
     backgroundColor: 'rgba(255,255,255,0.95)',
     borderRadius: 999,
@@ -498,38 +416,6 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.1)',
   },
   heroSecondaryText: { color: colors.white, fontWeight: '700', fontSize: 14 },
-  kpiRow: { flexDirection: 'row', gap: 10 },
-  kpiRowLarge: { maxWidth: 720 },
-  kpi: {
-    flex: 1,
-    backgroundColor: colors.surface,
-    borderRadius: radii.lg,
-    borderWidth: 1.5,
-    borderColor: 'rgba(75, 31, 166, 0.18)',
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-    gap: 4,
-    shadowColor: colors.primary,
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 3,
-  },
-  kpiPressed: { opacity: 0.9, transform: [{ scale: 0.98 }] },
-  kpiLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: colors.textMuted,
-    letterSpacing: 0.4,
-    textTransform: 'uppercase',
-  },
-  kpiValue: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: colors.text,
-    letterSpacing: -0.3,
-  },
-  kpiHint: { fontSize: 11, color: colors.textSubtle, fontWeight: '500' },
   actions: { flexDirection: 'row', gap: 10 },
   actionsLarge: { maxWidth: 640 },
   shortcut: {
@@ -575,24 +461,11 @@ const styles = StyleSheet.create({
   },
   shortcutLabelPrimary: { color: colors.primary },
   link: { color: colors.accent, fontWeight: '700', fontSize: 13 },
-  panel: {
-    backgroundColor: colors.surface,
-    borderRadius: radii.xl,
-    borderWidth: 1.5,
-    borderColor: 'rgba(75, 31, 166, 0.18)',
-    paddingHorizontal: spacing.md,
-    paddingVertical: 4,
-    shadowColor: colors.primary,
-    shadowOpacity: 0.1,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 3,
-  },
   emptyRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingVertical: spacing.md,
+    paddingVertical: spacing.sm,
   },
   emptyIcon: {
     width: 36,
@@ -601,15 +474,21 @@ const styles = StyleSheet.create({
     backgroundColor: colors.secondary,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   muted: { ...typography.body, color: colors.textMuted, flex: 1 },
   stockRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
-    paddingVertical: 14,
+    gap: spacing.md,
+    paddingVertical: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: 'rgba(75, 31, 166, 0.1)',
+  },
+  stockBody: {
+    flex: 1,
+    minWidth: 0,
+    paddingRight: spacing.sm,
   },
   rowLast: { borderBottomWidth: 0 },
   rowTitle: { ...typography.label, color: colors.text },

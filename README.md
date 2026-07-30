@@ -39,12 +39,18 @@ npm run build:preview
 
 `eas.json` already sets `EXPO_PUBLIC_API_URL` (Render) and `EXPO_PUBLIC_UI_PREVIEW=0`. Preview builds produce an installable **APK**.
 
-## Web on Render
+## Expo web
 
-The TanStack web UI lives in [`web/`](./web). Deploy via Blueprint ([`render.yaml`](./render.yaml)) or a Web Service with **Root Directory `web`**, `NITRO_PRESET=render_com`, and Supabase env vars. Details: [`web/README.md`](./web/README.md).
+Browser UI is the same Expo app via React Native Web:
 
-Vercel remains optional (set `NITRO_PRESET=vercel` there).
+```bash
+cd mobile
+npm run web
+# open http://localhost:8081
+```
+
+
 
 ## Stack
 
-Expo Router · TypeScript · Zustand + AsyncStorage · Supabase Auth · FreBob API on Render · EAS Build · Web on Render/Vercel
+Expo Router · TypeScript · Zustand + AsyncStorage · Supabase Auth · FreBob API on Render · EAS Build · Expo web (React Native Web)

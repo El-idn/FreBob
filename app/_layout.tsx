@@ -12,7 +12,9 @@ import { colors } from '@/src/theme';
 
 export { ErrorBoundary } from 'expo-router';
 
-SplashScreen.preventAutoHideAsync();
+SplashScreen.preventAutoHideAsync().catch(() => {
+  /* native splash may already be hidden */
+});
 
 function AuthGate({ children }: { children: ReactNode }) {
   const router = useRouter();
@@ -31,7 +33,12 @@ function AuthGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     const unsub = useAppStore.persist.onFinishHydration(() => setHydrated(true));
     if (useAppStore.persist.hasHydrated()) setHydrated(true);
-    return unsub;
+    // Never leave the native splash / spinner forever on a stuck hydrate
+    const failSafe = setTimeout(() => setHydrated(true), 2500);
+    return () => {
+      unsub();
+      clearTimeout(failSafe);
+    };
   }, [setHydrated]);
 
   useEffect(() => {
@@ -48,47 +55,53 @@ function AuthGate({ children }: { children: ReactNode }) {
     let cancelled = false;
 
     async function restoreSession() {
-      // Stale persisted demo from older builds — clear so Supabase can restore.
-      if (useAppStore.getState().demoMode) {
-        clearAuthLocal();
-      }
-
-      const info = await getSessionInfo();
-      if (cancelled) return;
-
-      if (!info) {
-        if (useAppStore.getState().isAuthenticated && !useAppStore.getState().demoMode) {
+      try {
+        if (useAppStore.getState().demoMode) {
           clearAuthLocal();
         }
-        return;
-      }
 
-      applyAuthSession({
-        accessToken: info.accessToken,
-        authUserId: info.userId,
-        email: info.email,
-        name: info.name,
-      });
-
-      if (!isApiEnabled()) return;
-
-      try {
-        const profile = await apiBootstrapProfile({ name: info.name });
+        const info = await Promise.race([
+          getSessionInfo(),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 8000)),
+        ]);
         if (cancelled) return;
-        applyAuthProfile({
-          user: profile.user,
-          business: profile.businesses[0] ?? null,
-          hasOnboarded: profile.businesses.length > 0,
-        });
-        if (profile.businesses.length > 0) {
-          try {
-            await syncFromApi();
-          } catch {
-            // ignore
+
+        if (!info) {
+          if (useAppStore.getState().isAuthenticated && !useAppStore.getState().demoMode) {
+            clearAuthLocal();
           }
+          return;
+        }
+
+        applyAuthSession({
+          accessToken: info.accessToken,
+          authUserId: info.userId,
+          email: info.email,
+          name: info.name,
+        });
+
+        if (!isApiEnabled()) return;
+
+        try {
+          const profile = await apiBootstrapProfile({ name: info.name });
+          if (cancelled) return;
+          applyAuthProfile({
+            user: profile.user,
+            business: profile.businesses[0] ?? null,
+            hasOnboarded: profile.businesses.length > 0,
+          });
+          if (profile.businesses.length > 0) {
+            try {
+              await syncFromApi();
+            } catch {
+              // ignore
+            }
+          }
+        } catch {
+          // keep session; onboarding may still be needed
         }
       } catch {
-        // keep session; onboarding may still be needed
+        // Supabase / network failure must not block reaching login
       }
     }
 
@@ -131,23 +144,30 @@ function AuthGate({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!hydrated) return;
-    SplashScreen.hideAsync();
+    void SplashScreen.hideAsync().catch(() => undefined);
 
     const root = segments[0];
     const inAuth = root === '(auth)';
     const inOnboarding = root === '(onboarding)';
-    const atSplash = !root;
+    const atSplash = !root || root === 'index';
+    const authScreen = segments[1];
+    const onboardingScreen = segments[1];
+    const onResetPassword = inAuth && authScreen === 'reset-password';
+    const onAggregating = inOnboarding && onboardingScreen === 'aggregating';
 
-    // UI preview: allow free navigation to auth/onboarding; only leave splash into app
     if (uiPreview) {
       if (atSplash) router.replace('/(app)/dashboard');
       return;
     }
 
     if (!isAuthenticated) {
-      if (!inAuth && !atSplash) router.replace('/(auth)/login');
+      if (!inAuth) router.replace('/(auth)/login');
       return;
     }
+    // Recovery link lands here with a session — let them set a new password
+    if (onResetPassword) return;
+    // WhatsApp aggregation ceremony owns the handoff to dashboard
+    if (onAggregating) return;
     if (!hasOnboarded) {
       if (!inOnboarding) router.replace('/(onboarding)/welcome');
       return;
@@ -156,7 +176,7 @@ function AuthGate({ children }: { children: ReactNode }) {
       router.replace('/(app)/dashboard');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hydrated, uiPreview, isAuthenticated, hasOnboarded, segments[0], router]);
+  }, [hydrated, uiPreview, isAuthenticated, hasOnboarded, segments[0], segments[1], router]);
 
   if (!hydrated) {
     return (

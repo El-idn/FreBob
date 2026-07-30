@@ -30,7 +30,7 @@ import Animated, {
   withSequence,
   withTiming,
 } from 'react-native-reanimated';
-import { BobAvatar } from '@/src/components/brand/BobAvatar';
+import { BobAvatar } from '@/src/components/organisms/BobAvatar';
 import { useBreakpoint } from '@/src/hooks/useBreakpoint';
 import { showAlert } from '@/src/lib/alert';
 import { apiStt, apiTts, isApiEnabled } from '@/src/lib/api';

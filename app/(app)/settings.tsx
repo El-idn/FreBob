@@ -1,16 +1,10 @@
 import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import {
-  Enter,
-  EnterFade,
-  ListRow,
-  PageCanvas,
-  Panel,
-  SectionLabel,
-  SurfaceHeader,
-} from '@/src/components/dash';
-import { Button } from '@/src/components/ui/Button';
+import { ChoiceChip, ChipGroup, Enter, EnterFade, SectionLabel } from '@/src/components/atoms';
+import { ListRow, Panel, SurfaceHeader } from '@/src/components/molecules';
+import { PageCanvas } from '@/src/components/organisms';
+import { Button } from '@/src/components/atoms/Button';
 import { showAlert } from '@/src/lib/alert';
 import { useAppStore } from '@/src/store/appStore';
 import type { LanguageCode } from '@/src/types';
@@ -86,19 +80,16 @@ export default function SettingsScreen() {
       <Enter delay={120}>
         <SectionLabel>Language</SectionLabel>
         <Panel>
-          <View style={styles.langRow}>
-            {LANGUAGES.map((lang) => {
-              const on = language === lang.id;
-              return (
-                <Pressable
-                  key={lang.id}
-                  onPress={() => setLanguage(lang.id)}
-                  style={[styles.chip, on && styles.chipOn]}>
-                  <Text style={[styles.chipText, on && styles.chipTextOn]}>{lang.label}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
+          <ChipGroup>
+            {LANGUAGES.map((lang) => (
+              <ChoiceChip
+                key={lang.id}
+                label={lang.label}
+                selected={language === lang.id}
+                onPress={() => setLanguage(lang.id)}
+              />
+            ))}
+          </ChipGroup>
         </Panel>
       </Enter>
 
@@ -165,19 +156,4 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(75, 31, 166, 0.14)',
   },
-  langRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  chip: {
-    borderWidth: 1.5,
-    borderColor: 'rgba(75, 31, 166, 0.18)',
-    borderRadius: radii.full,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    backgroundColor: colors.background,
-  },
-  chipOn: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
-  },
-  chipText: { fontWeight: '700', color: colors.text, fontSize: 13 },
-  chipTextOn: { color: colors.white },
 });

@@ -1,0 +1,5 @@
+# Keep EAS Android/iOS archives lean — web is deployed on Vercel separately
+web/
+**/node_modules/
+.expo/
+.git/

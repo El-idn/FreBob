@@ -2,19 +2,17 @@ import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
+import { Enter, EnterFade, EnterUp, SectionLabel, StatusBadge } from '@/src/components/atoms';
 import {
   DashEmptyState,
-  Enter,
-  EnterFade,
-  EnterUp,
-  PageCanvas,
+  GradientMetricHero,
+  HeroPill,
+  HeroPillRow,
   PeriodTabs,
   SearchField,
-  SectionLabel,
-  StatusBadge,
-} from '@/src/components/dash';
-import { Button } from '@/src/components/ui/Button';
+} from '@/src/components/molecules';
+import { PageCanvas } from '@/src/components/organisms';
+import { Button } from '@/src/components/atoms/Button';
 import { formatNaira } from '@/src/lib/money';
 import { useAppStore } from '@/src/store/appStore';
 import { useBreakpoint } from '@/src/hooks/useBreakpoint';
@@ -66,30 +64,15 @@ export default function OrdersScreen() {
       </EnterFade>
 
       <EnterUp delay={80}>
-        <LinearGradient
-          colors={['#5A2ABF', '#4B1FA6', '#3A1685']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={styles.hero}>
-          <View style={styles.heroOrb} />
-          <Text style={styles.heroEyebrow}>Outstanding balance</Text>
-          <Text style={styles.heroValue}>{formatNaira(outstanding)}</Text>
-          <Text style={styles.heroMeta}>
-            {orders.length} order{orders.length === 1 ? '' : 's'} · {formatNaira(paidTotal)} collected
-          </Text>
-          <View style={styles.heroPills}>
-            <View style={styles.heroPill}>
-              <Text style={styles.heroPillLabel}>Need follow-up</Text>
-              <Text style={styles.heroPillValue}>{unpaidCount}</Text>
-            </View>
-            <View style={[styles.heroPill, styles.heroPillAccent]}>
-              <Text style={[styles.heroPillLabel, styles.heroPillLabelDark]}>Collected</Text>
-              <Text style={[styles.heroPillValue, styles.heroPillValueDark]}>
-                {formatNaira(paidTotal)}
-              </Text>
-            </View>
-          </View>
-        </LinearGradient>
+        <GradientMetricHero
+          eyebrow="Outstanding balance"
+          value={formatNaira(outstanding)}
+          meta={`${orders.length} order${orders.length === 1 ? '' : 's'} · ${formatNaira(paidTotal)} collected`}>
+          <HeroPillRow>
+            <HeroPill label="Need follow-up" value={String(unpaidCount)} />
+            <HeroPill label="Collected" value={formatNaira(paidTotal)} tone="accent" />
+          </HeroPillRow>
+        </GradientMetricHero>
       </EnterUp>
 
       <Enter delay={140}>
@@ -204,77 +187,6 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     elevation: 5,
   },
-  hero: {
-    borderRadius: radii.xxl,
-    padding: spacing.lg,
-    gap: 6,
-    overflow: 'hidden',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255,255,255,0.18)',
-    shadowColor: '#2A0F66',
-    shadowOpacity: 0.35,
-    shadowRadius: 20,
-    shadowOffset: { width: 0, height: 10 },
-    elevation: 8,
-  },
-  heroOrb: {
-    position: 'absolute',
-    width: 140,
-    height: 140,
-    borderRadius: 70,
-    right: -30,
-    top: -40,
-    backgroundColor: 'rgba(247, 147, 30, 0.22)',
-  },
-  heroEyebrow: {
-    color: 'rgba(255,255,255,0.72)',
-    fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 1.2,
-    textTransform: 'uppercase',
-  },
-  heroValue: {
-    color: colors.white,
-    fontSize: 34,
-    fontWeight: '800',
-    letterSpacing: -1,
-    lineHeight: 40,
-  },
-  heroMeta: {
-    color: 'rgba(255,255,255,0.78)',
-    fontSize: 13,
-    fontWeight: '500',
-    marginBottom: 8,
-  },
-  heroPills: { flexDirection: 'row', gap: 10, marginTop: 4 },
-  heroPill: {
-    flex: 1,
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    borderRadius: radii.md,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.2)',
-  },
-  heroPillAccent: {
-    backgroundColor: colors.accentLight,
-    borderColor: 'rgba(247, 147, 30, 0.45)',
-  },
-  heroPillLabel: {
-    color: 'rgba(255,255,255,0.75)',
-    fontSize: 11,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
-  },
-  heroPillLabelDark: { color: colors.accentDark },
-  heroPillValue: {
-    color: colors.white,
-    fontSize: 16,
-    fontWeight: '800',
-    marginTop: 2,
-  },
-  heroPillValueDark: { color: colors.accentDark },
   count: { ...typography.caption, color: colors.textMuted, fontWeight: '600' },
   panel: {
     backgroundColor: colors.surface,

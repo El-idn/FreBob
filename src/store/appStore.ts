@@ -1,8 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Platform } from 'react-native';
 import { create } from 'zustand';
-import { createJSONStorage, persist } from 'zustand/middleware';
+import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
 import { DEMO_BUSINESS, DEMO_USER, SEED_CUSTOMERS, SEED_ORDERS, SEED_PRODUCTS } from '@/src/data/seed';
 import { DEMO_MEMORIES, SEED_SYSTEM_NOTIFICATIONS } from '@/src/data/demoUi';
+import { TOUR_STEP_COUNT } from '@/src/data/tour';
 import { apiAddProduct, apiApprove, apiCancelOrder, apiChat, apiCreateBusiness, apiFetchBusinessBundle, apiRecordPayment, apiReject, apiUpdateBusiness, isApiEnabled } from '@/src/lib/api';
 import { getAccessToken, signOutRemote } from '@/src/lib/auth';
 import { isToday, uid } from '@/src/lib/money';
@@ -38,6 +40,47 @@ type OnboardingExtras = {
   whatsappAccessEnabled?: boolean;
 };
 
+export type PendingOnboardingDraft = {
+  name: string;
+  category: string;
+  location: string;
+  phone?: string;
+  currency: string;
+  language: LanguageCode;
+  whatsappAccessEnabled: boolean;
+};
+
+/** Web SSR-safe storage — AsyncStorage touches `window` and breaks Expo web SSR. */
+const persistStorage: StateStorage =
+  Platform.OS === 'web'
+    ? {
+        getItem: (name) => {
+          if (typeof window === 'undefined') return null;
+          try {
+            return window.localStorage.getItem(name);
+          } catch {
+            return null;
+          }
+        },
+        setItem: (name, value) => {
+          if (typeof window === 'undefined') return;
+          try {
+            window.localStorage.setItem(name, value);
+          } catch {
+            /* ignore */
+          }
+        },
+        removeItem: (name) => {
+          if (typeof window === 'undefined') return;
+          try {
+            window.localStorage.removeItem(name);
+          } catch {
+            /* ignore */
+          }
+        },
+      }
+    : AsyncStorage;
+
 type SessionState = {
   hydrated: boolean;
   isAuthenticated: boolean;
@@ -61,8 +104,11 @@ type SessionState = {
   notifications: AppNotification[];
   dismissedNotificationIds: string[];
   language: LanguageCode;
+  pendingOnboardingDraft: PendingOnboardingDraft | null;
 
   setHydrated: (value: boolean) => void;
+  setPendingOnboardingDraft: (draft: PendingOnboardingDraft | null) => void;
+  clearPendingOnboardingDraft: () => void;
   applyAuthSession: (input: {
     accessToken: string;
     authUserId: string;
@@ -294,7 +340,9 @@ function emptyOperationalState() {
     notifications: [] as AppNotification[],
     dismissedNotificationIds: [] as string[],
     pendingExtraction: null as PendingExtraction | null,
-    chatMessages: [WELCOME_MSG()],
+    chatMessages: [] as ChatMessage[],
+    chatThreads: [] as ChatThread[],
+    activeThreadId: null as string | null,
   };
 }
 
@@ -325,9 +373,12 @@ export const useAppStore = create<SessionState>()(
       user: null,
       business: null,
       language: 'en',
-      ...seedState(),
+      pendingOnboardingDraft: null,
+      ...emptyOperationalState(),
 
       setHydrated: (value) => set({ hydrated: value }),
+      setPendingOnboardingDraft: (draft) => set({ pendingOnboardingDraft: draft }),
+      clearPendingOnboardingDraft: () => set({ pendingOnboardingDraft: null }),
 
       applyAuthSession: ({ authUserId, email, name }) =>
         set({
@@ -374,6 +425,7 @@ export const useAppStore = create<SessionState>()(
           user: null,
           business: null,
           pendingExtraction: null,
+          pendingOnboardingDraft: null,
         }),
 
       signIn: (email, name, opts) =>
@@ -423,7 +475,7 @@ export const useAppStore = create<SessionState>()(
         set((state) => {
           if (state.tourStep === null) return state;
           const next = state.tourStep + 1;
-          return { tourStep: next >= 5 ? null : next };
+          return { tourStep: next >= TOUR_STEP_COUNT ? null : next };
         }),
       dismissTour: () => set({ tourStep: null }),
 
@@ -1287,7 +1339,7 @@ export const useAppStore = create<SessionState>()(
     }),
     {
       name: 'frebob-demo-store',
-      storage: createJSONStorage(() => AsyncStorage),
+      storage: createJSONStorage(() => persistStorage),
       // Demo sessions are not persisted — cold start restores Supabase or shows login.
       partialize: (state) => {
         if (state.demoMode) {
@@ -1317,10 +1369,17 @@ export const useAppStore = create<SessionState>()(
           language: state.language,
         };
       },
-      onRehydrateStorage: () => (state) => {
-        // Drop stale demo flags from older app versions so real session restore can run.
+      onRehydrateStorage: () => (state, error) => {
+        if (error) {
+          console.warn('FreBob persist rehydrate failed', error);
+        }
+        // Avoid calling store actions mid-rehydrate — set flags directly
         if (state?.demoMode) {
-          state.clearAuthLocal();
+          state.demoMode = false;
+          state.isAuthenticated = false;
+          state.hasOnboarded = false;
+          state.user = null;
+          state.business = null;
         }
         state?.setHydrated(true);
       },

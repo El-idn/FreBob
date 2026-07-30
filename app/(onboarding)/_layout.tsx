@@ -12,6 +12,10 @@ export default function OnboardingLayout() {
       }}>
       <Stack.Screen name="welcome" options={{ title: 'Welcome' }} />
       <Stack.Screen name="business-setup" options={{ title: 'Business setup' }} />
+      <Stack.Screen
+        name="aggregating"
+        options={{ title: 'Aggregating', headerShown: false, gestureEnabled: false }}
+      />
     </Stack>
   );
 }

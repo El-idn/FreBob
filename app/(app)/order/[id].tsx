@@ -1,16 +1,11 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import {
-  Enter,
-  EnterFade,
-  PageCanvas,
-  Panel,
-  StatusBadge,
-  SurfaceHeader,
-} from '@/src/components/dash';
-import { Button } from '@/src/components/ui/Button';
-import { Field } from '@/src/components/ui/Primitives';
+import { Enter, EnterFade, StatusBadge } from '@/src/components/atoms';
+import { Panel, SurfaceHeader } from '@/src/components/molecules';
+import { PageCanvas } from '@/src/components/organisms';
+import { Button } from '@/src/components/atoms/Button';
+import { Field } from '@/src/components/molecules';
 import { showAlert } from '@/src/lib/alert';
 import { formatNaira } from '@/src/lib/money';
 import { useAppStore } from '@/src/store/appStore';

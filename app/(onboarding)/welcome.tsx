@@ -8,10 +8,10 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Wordmark } from '@/src/components/brand/Wordmark';
-import { BobAvatar } from '@/src/components/brand/BobAvatar';
-import { OnboardingArt } from '@/src/components/onboarding/OnboardingArt';
-import { Button } from '@/src/components/ui/Button';
+import { Wordmark } from '@/src/components/organisms/Wordmark';
+import { BobAvatar } from '@/src/components/organisms/BobAvatar';
+import { OnboardingArt } from '@/src/components/organisms/OnboardingArt';
+import { Button, ChoiceChip, ChipGroup } from '@/src/components/atoms';
 import { BUSINESS_CATEGORIES, LANGUAGES } from '@/src/data/constants';
 import { useBreakpoint } from '@/src/hooks/useBreakpoint';
 import type { LanguageCode } from '@/src/types';
@@ -86,34 +86,31 @@ export default function WelcomeScreen() {
                 </Text>
 
                 <Text style={styles.label}>What kind of business do you run?</Text>
-                <View style={styles.chips}>
-                  {BUSINESS_CATEGORIES.map((c) => {
-                    const on = category === c;
-                    return (
-                      <Pressable
-                        key={c}
-                        onPress={() => setCategory(c)}
-                        style={[styles.chip, on && styles.chipOn]}>
-                        <Text style={[styles.chipText, on && styles.chipTextOn]}>{c}</Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
+                <ChipGroup>
+                  {BUSINESS_CATEGORIES.map((c) => (
+                    <ChoiceChip
+                      key={c}
+                      label={c}
+                      selected={category === c}
+                      tone="soft"
+                      onPress={() => setCategory(c)}
+                    />
+                  ))}
+                </ChipGroup>
 
                 <Text style={[styles.label, { marginTop: spacing.md }]}>Preferred language</Text>
-                <View style={styles.langGrid}>
-                  {LANGUAGES.map((l) => {
-                    const on = language === l.code;
-                    return (
-                      <Pressable
-                        key={l.code}
-                        onPress={() => setLanguage(l.code)}
-                        style={[styles.langChip, on && styles.langChipOn]}>
-                        <Text style={[styles.langText, on && styles.langTextOn]}>{l.label}</Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
+                <ChipGroup>
+                  {LANGUAGES.map((l) => (
+                    <ChoiceChip
+                      key={l.code}
+                      label={l.label}
+                      selected={language === l.code}
+                      tone="soft"
+                      onPress={() => setLanguage(l.code)}
+                      style={styles.langChip}
+                    />
+                  ))}
+                </ChipGroup>
               </View>
             ) : (
               <View style={styles.slide}>
@@ -206,36 +203,9 @@ const styles = StyleSheet.create({
     lineHeight: 22,
   },
   label: { ...typography.label, marginTop: spacing.sm, color: colors.primary },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: {
-    borderWidth: 1.5,
-    borderColor: 'rgba(75, 31, 166, 0.16)',
-    borderRadius: radii.full,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    backgroundColor: colors.background,
-  },
-  chipOn: {
-    borderColor: colors.primary,
-    backgroundColor: 'rgba(75,31,166,0.08)',
-  },
-  chipText: { fontSize: 13, fontWeight: '600', color: colors.text },
-  chipTextOn: { color: colors.primary },
-  langGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   langChip: {
     width: '47%',
-    borderWidth: 1.5,
-    borderColor: 'rgba(75, 31, 166, 0.16)',
-    borderRadius: radii.sm,
-    padding: 12,
-    backgroundColor: colors.background,
   },
-  langChipOn: {
-    borderColor: colors.primary,
-    backgroundColor: 'rgba(75,31,166,0.08)',
-  },
-  langText: { fontSize: 13, color: colors.text },
-  langTextOn: { color: colors.primary, fontWeight: '700' },
   dots: { flexDirection: 'row', justifyContent: 'center', gap: 6, marginTop: spacing.sm },
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: 'rgba(75, 31, 166, 0.2)' },
   dotActive: { width: 24, backgroundColor: colors.primary },

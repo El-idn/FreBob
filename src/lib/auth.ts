@@ -1,3 +1,4 @@
+import * as Linking from 'expo-linking';
 import { getSupabase, isSupabaseAuthEnabled } from '@/src/lib/supabase';
 
 export { isSupabaseAuthEnabled };
@@ -99,4 +100,37 @@ export async function signOutRemote(): Promise<void> {
   const supabase = getSupabase();
   if (!supabase) return;
   await supabase.auth.signOut();
+}
+
+function passwordResetRedirectTo(): string {
+  // Web tunnel / localhost: use current origin so Supabase returns here
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return `${window.location.origin}/reset-password`;
+  }
+  return Linking.createURL('reset-password');
+}
+
+export async function requestPasswordReset(email: string): Promise<void> {
+  const supabase = getSupabase();
+  if (!supabase) throw new Error('Supabase auth is not configured');
+
+  const trimmed = email.trim();
+  if (!trimmed || !/\S+@\S+\.\S+/.test(trimmed)) {
+    throw new Error('Enter a valid email');
+  }
+
+  const { error } = await supabase.auth.resetPasswordForEmail(trimmed, {
+    redirectTo: passwordResetRedirectTo(),
+  });
+  if (error) throw new Error(error.message);
+}
+
+export async function updatePassword(password: string): Promise<void> {
+  const supabase = getSupabase();
+  if (!supabase) throw new Error('Supabase auth is not configured');
+  if (password.length < 6) {
+    throw new Error('Password must be at least 6 characters');
+  }
+  const { error } = await supabase.auth.updateUser({ password });
+  if (error) throw new Error(error.message);
 }

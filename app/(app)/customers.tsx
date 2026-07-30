@@ -2,19 +2,15 @@ import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
+import { Enter, EnterFade, EnterUp, SectionLabel, StatusBadge } from '@/src/components/atoms';
 import {
   DashEmptyState,
-  Enter,
-  EnterFade,
-  EnterUp,
-  PageCanvas,
+  GradientMetricHero,
   PeriodTabs,
   SearchField,
-  SectionLabel,
-  StatusBadge,
-} from '@/src/components/dash';
-import { Button } from '@/src/components/ui/Button';
+} from '@/src/components/molecules';
+import { PageCanvas } from '@/src/components/organisms';
+import { Button } from '@/src/components/atoms/Button';
 import { formatNaira } from '@/src/lib/money';
 import { useAppStore } from '@/src/store/appStore';
 import { useBreakpoint } from '@/src/hooks/useBreakpoint';
@@ -68,18 +64,10 @@ export default function CustomersScreen() {
       </EnterFade>
 
       <EnterUp delay={80}>
-        <LinearGradient
-          colors={['#5A2ABF', '#4B1FA6', '#3A1685']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={styles.hero}>
-          <View style={styles.heroOrb} />
-          <Text style={styles.heroEyebrow}>Total outstanding</Text>
-          <Text style={styles.heroValue}>{formatNaira(owed)}</Text>
-          <Text style={styles.heroMeta}>
-            {customers.length} customer{customers.length === 1 ? '' : 's'} · {owing.length} still
-            owing
-          </Text>
+        <GradientMetricHero
+          eyebrow="Total outstanding"
+          value={formatNaira(owed)}
+          meta={`${customers.length} customer${customers.length === 1 ? '' : 's'} · ${owing.length} still owing`}>
           {owing.length > 0 ? (
             <View style={styles.owingChip}>
               <Ionicons name="alert-circle" size={16} color={colors.accentDark} />
@@ -97,7 +85,7 @@ export default function CustomersScreen() {
               <Text style={styles.clearText}>Everyone is settled — nice work.</Text>
             </View>
           )}
-        </LinearGradient>
+        </GradientMetricHero>
       </EnterUp>
 
       <Enter delay={140}>
@@ -230,48 +218,6 @@ const styles = StyleSheet.create({
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 4 },
     elevation: 5,
-  },
-  hero: {
-    borderRadius: radii.xxl,
-    padding: spacing.lg,
-    gap: 6,
-    overflow: 'hidden',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255,255,255,0.18)',
-    shadowColor: '#2A0F66',
-    shadowOpacity: 0.35,
-    shadowRadius: 20,
-    shadowOffset: { width: 0, height: 10 },
-    elevation: 8,
-  },
-  heroOrb: {
-    position: 'absolute',
-    width: 140,
-    height: 140,
-    borderRadius: 70,
-    right: -30,
-    top: -40,
-    backgroundColor: 'rgba(247, 147, 30, 0.22)',
-  },
-  heroEyebrow: {
-    color: 'rgba(255,255,255,0.72)',
-    fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 1.2,
-    textTransform: 'uppercase',
-  },
-  heroValue: {
-    color: colors.white,
-    fontSize: 34,
-    fontWeight: '800',
-    letterSpacing: -1,
-    lineHeight: 40,
-  },
-  heroMeta: {
-    color: 'rgba(255,255,255,0.78)',
-    fontSize: 13,
-    fontWeight: '500',
-    marginBottom: 6,
   },
   owingChip: {
     flexDirection: 'row',

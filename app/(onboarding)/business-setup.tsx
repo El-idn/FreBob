@@ -1,4 +1,4 @@
-import { useLocalSearchParams } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import {
   Modal,
@@ -10,11 +10,11 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { BobAvatar } from '@/src/components/brand/BobAvatar';
-import { Wordmark } from '@/src/components/brand/Wordmark';
-import { Button } from '@/src/components/ui/Button';
-import { Field } from '@/src/components/ui/Primitives';
-import { Screen } from '@/src/components/ui/Screen';
+import { BobAvatar } from '@/src/components/organisms/BobAvatar';
+import { Wordmark } from '@/src/components/organisms/Wordmark';
+import { Button } from '@/src/components/atoms/Button';
+import { Field } from '@/src/components/molecules';
+import { Screen } from '@/src/components/organisms/Screen';
 import { BUSINESS_CATEGORIES, CURRENCIES } from '@/src/data/constants';
 import { useBreakpoint } from '@/src/hooks/useBreakpoint';
 import { useAppStore } from '@/src/store/appStore';
@@ -22,9 +22,10 @@ import type { LanguageCode } from '@/src/types';
 import { AUTH_CARD_MAX, colors, radii, spacing, typography } from '@/src/theme';
 
 export default function BusinessSetupScreen() {
+  const router = useRouter();
   const { isLarge } = useBreakpoint();
   const params = useLocalSearchParams<{ language?: string; category?: string }>();
-  const completeOnboarding = useAppStore((s) => s.completeOnboarding);
+  const setPendingOnboardingDraft = useAppStore((s) => s.setPendingOnboardingDraft);
   const [name, setName] = useState('');
   const initialCategory =
     params.category &&
@@ -43,7 +44,7 @@ export default function BusinessSetupScreen() {
 
   const language = (params.language as LanguageCode) || 'en';
 
-  async function finish() {
+  function finish() {
     if (name.trim().length < 2) {
       setError('Business name must be at least 2 characters');
       return;
@@ -58,26 +59,16 @@ export default function BusinessSetupScreen() {
     }
     setError(undefined);
     setLoading(true);
-    try {
-      await completeOnboarding(
-        {
-          name: name.trim(),
-          category,
-          location: address.trim() || 'Nigeria',
-          phone: phone.trim() || undefined,
-          currency,
-          whatsappAccessEnabled: true,
-        },
-        language,
-        {
-          whatsappAccessEnabled: true,
-        },
-      );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not finish setup');
-    } finally {
-      setLoading(false);
-    }
+    setPendingOnboardingDraft({
+      name: name.trim(),
+      category,
+      location: address.trim() || 'Nigeria',
+      phone: phone.trim() || undefined,
+      currency,
+      language,
+      whatsappAccessEnabled: true,
+    });
+    router.replace('/(onboarding)/aggregating');
   }
 
   return (

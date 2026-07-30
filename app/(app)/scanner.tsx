@@ -1,22 +1,20 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { Enter, EnterFade, SectionLabel, StatusBadge } from '@/src/components/atoms';
 import {
   DashEmptyState,
-  Enter,
-  EnterFade,
   KpiPill,
   KpiPillRow,
   ListRow,
-  PageCanvas,
   Panel,
   QuickActionCard,
-  SectionLabel,
-  StatusBadge,
+  SheetModal,
   SurfaceHeader,
-} from '@/src/components/dash';
-import { Button } from '@/src/components/ui/Button';
+} from '@/src/components/molecules';
+import { PageCanvas } from '@/src/components/organisms';
+import { Button } from '@/src/components/atoms/Button';
 import { extractRecord } from '@/src/lib/extract';
 import { showAlert } from '@/src/lib/alert';
 import { useAppStore } from '@/src/store/appStore';
@@ -162,39 +160,35 @@ export default function ScannerScreen() {
         </Text>
       </Enter>
 
-      <Modal
+      <SheetModal
         visible={historyOpen}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setHistoryOpen(false)}>
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHead}>
-              <Text style={typography.subtitle}>Scan history</Text>
-              <Pressable onPress={() => setHistoryOpen(false)}>
-                <Ionicons name="close" size={22} color={colors.textMuted} />
-              </Pressable>
-            </View>
-            {scans.map((s) => (
-              <Pressable
-                key={s.id}
-                style={styles.historyRow}
-                onPress={() => {
-                  setHistoryOpen(false);
-                  openScan(s);
-                }}>
-                <View style={{ flex: 1 }}>
-                  <Text style={typography.label}>{s.title}</Text>
-                  <Text style={typography.caption}>
-                    {new Date(s.createdAt).toLocaleString()}
-                  </Text>
-                </View>
-                <StatusBadge tone={statusTone(s.status)}>{s.status}</StatusBadge>
-              </Pressable>
-            ))}
+        onClose={() => setHistoryOpen(false)}
+        header={
+          <View style={styles.modalHead}>
+            <Text style={typography.subtitle}>Scan history</Text>
+            <Pressable onPress={() => setHistoryOpen(false)}>
+              <Ionicons name="close" size={22} color={colors.textMuted} />
+            </Pressable>
           </View>
-        </View>
-      </Modal>
+        }>
+        {scans.map((s) => (
+          <Pressable
+            key={s.id}
+            style={styles.historyRow}
+            onPress={() => {
+              setHistoryOpen(false);
+              openScan(s);
+            }}>
+            <View style={{ flex: 1 }}>
+              <Text style={typography.label}>{s.title}</Text>
+              <Text style={typography.caption}>
+                {new Date(s.createdAt).toLocaleString()}
+              </Text>
+            </View>
+            <StatusBadge tone={statusTone(s.status)}>{s.status}</StatusBadge>
+          </Pressable>
+        ))}
+      </SheetModal>
     </PageCanvas>
   );
 }
@@ -202,26 +196,6 @@ export default function ScannerScreen() {
 const styles = StyleSheet.create({
   actions: { gap: spacing.sm },
   tip: { ...typography.caption, color: colors.textMuted, maxWidth: 520 },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: colors.overlay,
-    justifyContent: 'flex-end',
-  },
-  modalCard: {
-    backgroundColor: colors.surface,
-    borderTopLeftRadius: radii.xxl,
-    borderTopRightRadius: radii.xxl,
-    borderWidth: 1.5,
-    borderColor: 'rgba(75, 31, 166, 0.2)',
-    padding: spacing.lg,
-    maxHeight: '70%',
-    gap: spacing.sm,
-    shadowColor: colors.primary,
-    shadowOpacity: 0.18,
-    shadowRadius: 20,
-    shadowOffset: { width: 0, height: -4 },
-    elevation: 8,
-  },
   modalHead: {
     flexDirection: 'row',
     justifyContent: 'space-between',
