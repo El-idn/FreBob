@@ -158,6 +158,15 @@ export async function mockExtractFromScanner(
   };
 }
 
+export async function mockExtractFromVoice(text: string): Promise<PendingExtraction> {
+  const pending = await mockExtractFromPaste(text);
+  return {
+    ...pending,
+    source: 'voice',
+    sourceLabel: 'Voice sale',
+  };
+}
+
 export async function mockExtractManual(input: {
   productId: string;
   quantity: number;

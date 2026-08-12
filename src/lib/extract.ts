@@ -8,6 +8,7 @@ import {
   mockExtractFromSample,
   mockExtractFromScanner,
   mockExtractFromSms,
+  mockExtractFromVoice,
   mockExtractManual,
 } from '@/src/lib/mockExtract';
 import type { CaptureSource, PendingExtraction } from '@/src/types';
@@ -18,6 +19,8 @@ export async function extractRecord(input: {
   text?: string;
   sampleId?: string;
   imageUri?: string;
+  imageBase64?: string;
+  mimeType?: string;
   manual?: {
     productId: string;
     quantity: number;
@@ -36,6 +39,8 @@ export async function extractRecord(input: {
       text: input.text,
       // Only known server fixtures; new category samples send chat text for Gemini.
       sampleId: useServerSample ? input.sampleId : undefined,
+      imageBase64: input.imageBase64,
+      mimeType: input.mimeType,
     });
     if (input.imageUri) {
       return { ...pending, imageUri: input.imageUri };
@@ -51,6 +56,8 @@ export async function extractRecord(input: {
       return mockExtractFromSms(input.text ?? '');
     case 'scanner':
       return mockExtractFromScanner(input.imageUri);
+    case 'voice':
+      return mockExtractFromVoice(input.text ?? '');
     case 'manual':
       if (!input.manual) throw new Error('Manual fields required');
       return mockExtractManual(input.manual);

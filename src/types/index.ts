@@ -3,7 +3,7 @@ export type LanguageCode = 'en' | 'pcm' | 'yo' | 'ha' | 'ig';
 export type PaymentStatus = 'unpaid' | 'partially_paid' | 'paid';
 export type OrderStatus = 'enquiry' | 'reserved' | 'confirmed' | 'cancelled' | 'fulfilled';
 export type ExtractionStatus = 'unconfirmed' | 'confirmed' | 'rejected';
-export type CaptureSource = 'whatsapp' | 'sms' | 'scanner' | 'manual';
+export type CaptureSource = 'whatsapp' | 'sms' | 'scanner' | 'manual' | 'voice';
 
 export type User = {
   id: string;

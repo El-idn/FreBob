@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   FlatList,
-  KeyboardAvoidingView,
+  Keyboard,
   Modal,
   Platform,
   Pressable,
@@ -11,7 +11,6 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { Audio } from 'expo-av';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -34,14 +33,31 @@ import { BobAvatar } from '@/src/components/organisms/BobAvatar';
 import { useBreakpoint } from '@/src/hooks/useBreakpoint';
 import { showAlert } from '@/src/lib/alert';
 import { apiStt, apiTts, isApiEnabled } from '@/src/lib/api';
+import { EXPO_AUDIO_UNAVAILABLE, loadExpoAudio } from '@/src/lib/expoAudio';
+import { readAudioBase64 } from '@/src/lib/voiceCapture';
 import { colors, CHAT_PANEL_MAX, radii, spacing, typography } from '@/src/theme';
 import { useAppStore } from '@/src/store/appStore';
 import { LANGUAGES } from '@/src/data/constants';
 import type { ChatMessage, LanguageCode } from '@/src/types';
-import { EncodingType, readAsStringAsync } from 'expo-file-system/legacy';
 
 /** Matches AppShell bottomNav height (safe-area handled separately). */
 const TAB_BAR_HEIGHT = 64;
+
+type AudioPlayerHandle = {
+  play: () => void;
+  remove: () => void;
+  addListener: (
+    event: 'playbackStatusUpdate',
+    cb: (status: { didJustFinish?: boolean }) => void,
+  ) => { remove: () => void };
+};
+
+type AudioRecorderHandle = {
+  uri: string | null;
+  prepareToRecordAsync: (options?: object) => Promise<void>;
+  record: () => void;
+  stop: () => Promise<void>;
+};
 
 const PROMPTS = [
   'How much did I sell today?',
@@ -72,24 +88,48 @@ export default function AiAssistantScreen() {
   const [recording, setRecording] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
   const [inputFocused, setInputFocused] = useState(false);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
   const listRef = useRef<FlatList>(null);
-  const soundRef = useRef<Audio.Sound | null>(null);
-  const recordingRef = useRef<Audio.Recording | null>(null);
+  const soundRef = useRef<AudioPlayerHandle | null>(null);
+  const recordingRef = useRef<AudioRecorderHandle | null>(null);
+  const playbackSubRef = useRef<{ remove: () => void } | null>(null);
 
   const busy = thinking || recording || transcribing;
   const hasUserMsgs = messages.some((m) => m.role === 'user');
   // Mobile: clear absolute bottom tab. Large: keep composer off the screen edge.
+  // When the keyboard is open, lift by keyboard height instead (tab bar is covered).
   const bottomClearance = isLarge
     ? insets.bottom + spacing.xl + spacing.md
     : TAB_BAR_HEIGHT + insets.bottom + spacing.sm;
+  const keyboardLift = keyboardHeight > 0 ? keyboardHeight : 0;
+  const contentBottomPad = keyboardLift > 0 ? keyboardLift : bottomClearance;
   const languageLabel =
     LANGUAGES.find((l) => l.code === language)?.label ?? 'English';
 
   useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const onShow = Keyboard.addListener(showEvent, (e) => {
+      setKeyboardHeight(e.endCoordinates.height);
+      requestAnimationFrame(() => {
+        listRef.current?.scrollToEnd({ animated: true });
+      });
+    });
+    const onHide = Keyboard.addListener(hideEvent, () => setKeyboardHeight(0));
     return () => {
-      void soundRef.current?.unloadAsync();
+      onShow.remove();
+      onHide.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      playbackSubRef.current?.remove();
+      playbackSubRef.current = null;
+      soundRef.current?.remove();
+      soundRef.current = null;
       if (recordingRef.current) {
-        void recordingRef.current.stopAndUnloadAsync().catch(() => undefined);
+        void recordingRef.current.stop().catch(() => undefined);
         recordingRef.current = null;
       }
     };
@@ -115,14 +155,17 @@ export default function AiAssistantScreen() {
       try {
         setRecording(false);
         setTranscribing(true);
-        await recordingRef.current.stopAndUnloadAsync();
-        const uri = recordingRef.current.getURI();
+        await recordingRef.current.stop();
+        const uri = recordingRef.current.uri;
         recordingRef.current = null;
 
-        await Audio.setAudioModeAsync({
-          allowsRecordingIOS: false,
-          playsInSilentModeIOS: true,
-        });
+        const audio = await loadExpoAudio();
+        if (audio) {
+          await audio.setAudioModeAsync({
+            allowsRecording: false,
+            playsInSilentMode: true,
+          });
+        }
 
         if (!uri) {
           showAlert('Voice note', 'Could not save the recording. Try again.');
@@ -133,9 +176,7 @@ export default function AiAssistantScreen() {
           return;
         }
 
-        const audioBase64 = await readAsStringAsync(uri, {
-          encoding: EncodingType.Base64,
-        });
+        const audioBase64 = await readAudioBase64(uri);
         const mimeType = Platform.OS === 'ios' ? 'audio/mp4' : 'audio/m4a';
         const stt = await apiStt({
           audioBase64,
@@ -172,7 +213,13 @@ export default function AiAssistantScreen() {
     }
 
     try {
-      const permission = await Audio.requestPermissionsAsync();
+      const audio = await loadExpoAudio();
+      if (!audio?.AudioModule?.AudioRecorder) {
+        showAlert('Voice note', EXPO_AUDIO_UNAVAILABLE);
+        return;
+      }
+
+      const permission = await audio.requestRecordingPermissionsAsync();
       if (!permission.granted) {
         showAlert('Microphone', 'Allow microphone access to send voice notes to Bob.');
         return;
@@ -183,27 +230,30 @@ export default function AiAssistantScreen() {
       }
 
       if (soundRef.current) {
-        await soundRef.current.unloadAsync();
+        playbackSubRef.current?.remove();
+        playbackSubRef.current = null;
+        soundRef.current.remove();
         soundRef.current = null;
         setSpeaking(false);
       }
 
-      await Audio.setAudioModeAsync({
-        allowsRecordingIOS: true,
-        playsInSilentModeIOS: true,
+      await audio.setAudioModeAsync({
+        allowsRecording: true,
+        playsInSilentMode: true,
       });
 
-      const rec = new Audio.Recording();
-      await rec.prepareToRecordAsync(Audio.RecordingOptionsPresets.HIGH_QUALITY);
-      await rec.startAsync();
+      const rec = new audio.AudioModule.AudioRecorder(audio.RecordingPresets.HIGH_QUALITY);
+      await rec.prepareToRecordAsync(audio.RecordingPresets.HIGH_QUALITY);
+      rec.record();
       recordingRef.current = rec;
       setRecording(true);
     } catch (err) {
       recordingRef.current = null;
       setRecording(false);
+      const msg = err instanceof Error ? err.message : 'Could not start recording.';
       showAlert(
         'Voice note',
-        err instanceof Error ? err.message : 'Could not start recording.',
+        /ExpoAudio|ExponentAV|native module/i.test(msg) ? EXPO_AUDIO_UNAVAILABLE : msg,
       );
     }
   }
@@ -229,8 +279,17 @@ export default function AiAssistantScreen() {
     try {
       setSpeaking(true);
       if (soundRef.current) {
-        await soundRef.current.unloadAsync();
+        playbackSubRef.current?.remove();
+        playbackSubRef.current = null;
+        soundRef.current.remove();
         soundRef.current = null;
+      }
+
+      const audio = await loadExpoAudio();
+      if (!audio?.createAudioPlayer) {
+        showAlert('Voice', EXPO_AUDIO_UNAVAILABLE);
+        setSpeaking(false);
+        return;
       }
 
       const result = await apiTts({ text: latest.text, language });
@@ -240,27 +299,27 @@ export default function AiAssistantScreen() {
         return;
       }
 
-      await Audio.setAudioModeAsync({
-        playsInSilentModeIOS: true,
-        staysActiveInBackground: false,
+      await audio.setAudioModeAsync({
+        playsInSilentMode: true,
+        shouldPlayInBackground: false,
       });
 
       const uri = `data:${result.mimeType};base64,${result.audioBase64}`;
-      const { sound } = await Audio.Sound.createAsync({ uri }, { shouldPlay: true });
-      soundRef.current = sound;
-      sound.setOnPlaybackStatusUpdate((status) => {
-        if (!status.isLoaded) return;
+      const player = audio.createAudioPlayer({ uri });
+      soundRef.current = player;
+      playbackSubRef.current = player.addListener('playbackStatusUpdate', (status) => {
         if (status.didJustFinish) {
-          void sound.unloadAsync();
-          if (soundRef.current === sound) soundRef.current = null;
+          playbackSubRef.current?.remove();
+          playbackSubRef.current = null;
+          player.remove();
+          if (soundRef.current === player) soundRef.current = null;
           setSpeaking(false);
         }
       });
+      player.play();
     } catch (err) {
-      showAlert(
-        'Voice',
-        err instanceof Error ? err.message : 'Could not play YarnGPT audio.',
-      );
+      const msg = err instanceof Error ? err.message : 'Could not play YarnGPT audio.';
+      showAlert('Voice', /ExpoAudio|ExponentAV|native module/i.test(msg) ? EXPO_AUDIO_UNAVAILABLE : msg);
       setSpeaking(false);
     }
   }
@@ -271,7 +330,7 @@ export default function AiAssistantScreen() {
         style={[
           styles.outer,
           isLarge && styles.outerLarge,
-          { paddingBottom: bottomClearance },
+          { paddingBottom: contentBottomPad },
         ]}>
         <View style={[styles.shell, isLarge && { maxWidth: CHAT_PANEL_MAX }]}>
           <Atmosphere />
@@ -308,6 +367,9 @@ export default function AiAssistantScreen() {
             ref={listRef}
             data={messages}
             keyExtractor={(m) => m.id}
+            style={styles.flex}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="interactive"
             contentContainerStyle={[styles.list, { paddingBottom: spacing.lg }]}
             onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: true })}
             ListHeaderComponent={
@@ -342,21 +404,8 @@ export default function AiAssistantScreen() {
             renderItem={({ item, index }) => <MessageBubble item={item} index={index} />}
           />
 
-          <KeyboardAvoidingView
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-            keyboardVerticalOffset={isLarge ? spacing.xl : TAB_BAR_HEIGHT}>
-            <View style={[styles.composer, inputFocused && styles.composerFocused]}>
-              <Pressable
-                onPress={() => setLanguageOpen(true)}
-                style={styles.langSelect}
-                accessibilityRole="button"
-                accessibilityLabel={`Reply language: ${languageLabel}`}>
-                <Ionicons name="globe-outline" size={14} color={colors.primary} />
-                <Text style={styles.langSelectValue} numberOfLines={1}>
-                  {languageLabel}
-                </Text>
-                <Ionicons name="chevron-down" size={14} color={colors.primary} />
-              </Pressable>
+          <View style={styles.composer}>
+            <View style={[styles.composerShell, inputFocused && styles.composerShellFocused]}>
               <TextInput
                 value={text}
                 onChangeText={setText}
@@ -370,25 +419,54 @@ export default function AiAssistantScreen() {
                 placeholderTextColor={colors.textSubtle}
                 style={styles.input}
                 onSubmitEditing={() => void send(text)}
-                onFocus={() => setInputFocused(true)}
+                onFocus={() => {
+                  setInputFocused(true);
+                  setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 100);
+                }}
                 onBlur={() => setInputFocused(false)}
                 returnKeyType="send"
                 editable={!busy}
+                multiline
+                textAlignVertical="top"
+                blurOnSubmit={false}
               />
-              <RecordButton
-                recording={recording}
-                disabled={thinking || transcribing || speaking}
-                onPress={() => void toggleVoiceNote()}
-              />
-              <SpeakButton speaking={speaking} disabled={busy} onPress={() => void speakLatestReply()} />
-              <Pressable
-                style={[styles.send, (!text.trim() || busy) && styles.sendDisabled]}
-                disabled={!text.trim() || busy}
-                onPress={() => void send(text)}>
-                <Ionicons name="send" size={18} color={colors.white} />
-              </Pressable>
+
+              <View style={styles.composerToolbar}>
+                <Pressable
+                  onPress={() => setLanguageOpen(true)}
+                  style={styles.langSelect}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Reply language: ${languageLabel}`}>
+                  <Ionicons name="globe-outline" size={14} color={colors.primary} />
+                  <Text style={styles.langSelectValue} numberOfLines={1}>
+                    {languageLabel}
+                  </Text>
+                  <Ionicons name="chevron-down" size={12} color={colors.textMuted} />
+                </Pressable>
+
+                <View style={styles.composerToolbarRight}>
+                  <RecordButton
+                    recording={recording}
+                    disabled={thinking || transcribing || speaking}
+                    onPress={() => void toggleVoiceNote()}
+                  />
+                  <SpeakButton
+                    speaking={speaking}
+                    disabled={busy}
+                    onPress={() => void speakLatestReply()}
+                  />
+                  <Pressable
+                    style={[styles.send, (!text.trim() || busy) && styles.sendDisabled]}
+                    disabled={!text.trim() || busy}
+                    onPress={() => void send(text)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Send message">
+                    <Ionicons name="arrow-up" size={18} color={colors.white} />
+                  </Pressable>
+                </View>
+              </View>
             </View>
-          </KeyboardAvoidingView>
+          </View>
         </View>
       </View>
 
@@ -397,10 +475,14 @@ export default function AiAssistantScreen() {
         transparent
         animationType="fade"
         onRequestClose={() => setLanguageOpen(false)}>
-        <Pressable style={styles.langModalBackdrop} onPress={() => setLanguageOpen(false)}>
-          <Pressable style={styles.langModalSheet} onPress={(e) => e.stopPropagation()}>
+        <Pressable
+          style={[styles.langModalBackdrop, isLarge && styles.langModalBackdropLarge]}
+          onPress={() => setLanguageOpen(false)}>
+          <Pressable
+            style={[styles.langModalSheet, isLarge && styles.langModalSheetLarge]}
+            onPress={(e) => e.stopPropagation()}>
             <Text style={styles.langModalTitle}>Choose language</Text>
-            <ScrollView style={styles.langModalList}>
+            <ScrollView style={[styles.langModalList, isLarge && styles.langModalListLarge]}>
               {LANGUAGES.map((l) => {
                 const on = language === l.code;
                 return (
@@ -726,14 +808,18 @@ function RecordButton({
   return (
     <Animated.View style={style}>
       <Pressable
-        style={[styles.mic, recording && styles.micRecording]}
+        style={[
+          styles.toolBtn,
+          recording && styles.toolBtnRecording,
+          disabled && styles.toolBtnDisabled,
+        ]}
         disabled={disabled}
         accessibilityRole="button"
         accessibilityLabel={recording ? 'Stop and send voice note' : 'Record voice note'}
         onPress={onPress}>
         <Ionicons
           name={recording ? 'stop' : 'mic-outline'}
-          size={20}
+          size={18}
           color={recording ? colors.white : colors.primary}
         />
       </Pressable>
@@ -765,14 +851,18 @@ function SpeakButton({
   return (
     <Animated.View style={style}>
       <Pressable
-        style={[styles.speakBtn, speaking && styles.micBusy]}
+        style={[
+          styles.toolBtn,
+          speaking && styles.toolBtnSpeaking,
+          (disabled || speaking) && styles.toolBtnDisabled,
+        ]}
         disabled={disabled || speaking}
         accessibilityRole="button"
         accessibilityLabel="Play Bob reply with YarnGPT"
         onPress={onPress}>
         <Ionicons
           name={speaking ? 'volume-high' : 'volume-medium-outline'}
-          size={20}
+          size={18}
           color={speaking ? colors.accentDark : colors.primary}
         />
       </Pressable>
@@ -782,6 +872,7 @@ function SpeakButton({
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
+  flex: { flex: 1 },
   outer: { flex: 1, paddingHorizontal: spacing.md },
   outerLarge: { alignItems: 'center', paddingHorizontal: spacing.xl },
   shell: {
@@ -986,27 +1077,29 @@ const styles = StyleSheet.create({
   },
   evidenceText: { fontSize: 12, color: colors.textMuted, flex: 1 },
   langSelect: {
-    maxWidth: 118,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    height: 36,
-    paddingHorizontal: 8,
+    gap: 5,
+    height: 32,
+    paddingHorizontal: 10,
     borderRadius: radii.full,
-    backgroundColor: colors.secondary,
-    borderWidth: 1,
-    borderColor: 'rgba(75, 31, 166, 0.22)',
+    backgroundColor: 'rgba(75, 31, 166, 0.08)',
   },
   langSelectValue: {
     flexShrink: 1,
-    fontSize: 11,
-    fontWeight: '700',
+    fontSize: 12,
+    fontWeight: '600',
     color: colors.primary,
+    maxWidth: 88,
   },
   langModalBackdrop: {
     flex: 1,
     backgroundColor: colors.overlay,
     justifyContent: 'flex-end',
+  },
+  langModalBackdropLarge: {
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   langModalSheet: {
     backgroundColor: colors.surface,
@@ -1020,6 +1113,18 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(75, 31, 166, 0.22)',
     borderBottomWidth: 0,
   },
+  langModalSheetLarge: {
+    width: 280,
+    maxWidth: '90%',
+    maxHeight: undefined,
+    borderRadius: radii.xl,
+    borderBottomWidth: 1.5,
+    shadowColor: colors.primary,
+    shadowOpacity: 0.18,
+    shadowRadius: 20,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 8,
+  },
   langModalTitle: {
     fontSize: 15,
     fontWeight: '700',
@@ -1027,6 +1132,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
   },
   langModalList: { maxHeight: 240 },
+  langModalListLarge: { maxHeight: undefined },
   langOption: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1052,96 +1158,78 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   composer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    padding: spacing.md,
-    borderTopWidth: 1.5,
-    borderTopColor: 'rgba(75, 31, 166, 0.18)',
-    backgroundColor: 'rgba(255,255,255,0.95)',
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: 'rgba(75, 31, 166, 0.14)',
+    backgroundColor: 'rgba(255,255,255,0.96)',
     zIndex: 2,
-    shadowColor: colors.primary,
-    shadowOpacity: 0.1,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: -4 },
-    elevation: 6,
   },
-  composerFocused: {
-    borderTopColor: 'rgba(247, 147, 30, 0.55)',
-    shadowColor: colors.accent,
-    shadowOpacity: 0.16,
-  },
-  input: {
-    flex: 1,
-    minHeight: 44,
+  composerShell: {
     borderWidth: 1.5,
-    borderColor: 'rgba(75, 31, 166, 0.22)',
-    borderRadius: radii.full,
-    paddingHorizontal: 16,
-    color: colors.text,
-    backgroundColor: colors.surfaceMuted,
+    borderColor: 'rgba(75, 31, 166, 0.18)',
+    borderRadius: 20,
+    backgroundColor: colors.surface,
+    paddingTop: 12,
+    paddingHorizontal: 12,
+    paddingBottom: 8,
+    gap: 6,
     shadowColor: colors.primary,
     shadowOpacity: 0.06,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 1,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 2,
+  },
+  composerShellFocused: {
+    borderColor: 'rgba(75, 31, 166, 0.42)',
+    shadowOpacity: 0.12,
+    shadowRadius: 16,
+  },
+  composerToolbar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 40,
+  },
+  composerToolbarRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  input: {
+    width: '100%',
+    minHeight: 44,
+    maxHeight: 120,
+    paddingHorizontal: 4,
+    paddingVertical: 4,
+    color: colors.text,
+    fontSize: 16,
+    lineHeight: 22,
   },
   send: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255,255,255,0.35)',
-    shadowColor: colors.primary,
-    shadowOpacity: 0.4,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 5,
+    marginLeft: 2,
   },
-  sendDisabled: { opacity: 0.45 },
-  mic: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.secondary,
+  sendDisabled: { opacity: 0.35 },
+  toolBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1.5,
-    borderColor: 'rgba(75, 31, 166, 0.28)',
-    shadowColor: colors.primary,
-    shadowOpacity: 0.16,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 3,
   },
-  speakBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.secondary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1.5,
-    borderColor: 'rgba(75, 31, 166, 0.28)',
-    shadowColor: colors.primary,
-    shadowOpacity: 0.16,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 3,
-  },
-  micRecording: {
+  toolBtnDisabled: { opacity: 0.4 },
+  toolBtnRecording: {
     backgroundColor: colors.primary,
-    borderColor: 'rgba(255,255,255,0.35)',
-    shadowOpacity: 0.35,
   },
-  micBusy: {
+  toolBtnSpeaking: {
     backgroundColor: colors.accentLight,
-    borderColor: 'rgba(247, 147, 30, 0.65)',
-    shadowColor: colors.accent,
-    shadowOpacity: 0.3,
   },
   modalBackdrop: {
     flex: 1,

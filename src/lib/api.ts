@@ -1,5 +1,4 @@
 import { getAccessToken } from '@/src/lib/auth';
-import { useAppStore } from '@/src/store/appStore';
 import type {
   Business,
   CaptureSource,
@@ -20,6 +19,21 @@ export const DEMO_BUSINESS_ID = '00000000-0000-4000-8000-000000000001';
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+type ApiSession = {
+  demoMode: boolean;
+  businessId: string | null;
+};
+
+/** Bound from the store after create — avoids appStore ↔ api require cycle. */
+let readApiSession: () => ApiSession = () => ({
+  demoMode: false,
+  businessId: null,
+});
+
+export function bindApiSession(getter: () => ApiSession): void {
+  readApiSession = getter;
+}
+
 export function getApiBaseUrl(): string | null {
   const raw = process.env.EXPO_PUBLIC_API_URL?.trim();
   if (!raw) return null;
@@ -39,9 +53,9 @@ export class ApiError extends Error {
 }
 
 export function resolveBusinessId(): string {
-  const { demoMode, business } = useAppStore.getState();
+  const { demoMode, businessId } = readApiSession();
   if (demoMode) return DEMO_BUSINESS_ID;
-  if (business?.id && UUID_RE.test(business.id)) return business.id;
+  if (businessId && UUID_RE.test(businessId)) return businessId;
   throw new ApiError(
     'No business UUID — finish onboarding or use Explore Demo',
     0,
@@ -49,7 +63,7 @@ export function resolveBusinessId(): string {
 }
 
 async function authHeaders(): Promise<Record<string, string>> {
-  const { demoMode } = useAppStore.getState();
+  const { demoMode } = readApiSession();
   if (demoMode) return { 'X-Demo-Mode': '1' };
 
   const token = await getAccessToken();

@@ -5,7 +5,7 @@ import { createJSONStorage, persist, type StateStorage } from 'zustand/middlewar
 import { DEMO_BUSINESS, DEMO_USER, SEED_CUSTOMERS, SEED_ORDERS, SEED_PRODUCTS } from '@/src/data/seed';
 import { DEMO_MEMORIES, SEED_SYSTEM_NOTIFICATIONS } from '@/src/data/demoUi';
 import { TOUR_STEP_COUNT } from '@/src/data/tour';
-import { apiAddProduct, apiApprove, apiCancelOrder, apiChat, apiCreateBusiness, apiFetchBusinessBundle, apiRecordPayment, apiReject, apiUpdateBusiness, isApiEnabled } from '@/src/lib/api';
+import { apiAddProduct, apiApprove, apiCancelOrder, apiChat, apiCreateBusiness, apiFetchBusinessBundle, apiRecordPayment, apiReject, apiUpdateBusiness, bindApiSession, isApiEnabled } from '@/src/lib/api';
 import { getAccessToken, signOutRemote } from '@/src/lib/auth';
 import { isToday, uid } from '@/src/lib/money';
 import type {
@@ -1386,3 +1386,8 @@ export const useAppStore = create<SessionState>()(
     },
   ),
 );
+
+bindApiSession(() => {
+  const { demoMode, business } = useAppStore.getState();
+  return { demoMode, businessId: business?.id ?? null };
+});

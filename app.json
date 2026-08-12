@@ -16,8 +16,9 @@
         "NSMicrophoneUsageDescription": "FreBob uses the microphone so you can ask Bob with voice notes."
       }
     },
-    "android": {
+      "android": {
       "package": "com.frebob.app",
+      "softwareKeyboardLayoutMode": "pan",
       "adaptiveIcon": {
         "backgroundColor": "#4B1FA6",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -52,7 +53,9 @@
           "photosPermission": "Allow FreBob to access photos so you can upload receipts.",
           "cameraPermission": "Allow FreBob to use the camera to scan receipts."
         }
-      ]
+      ],
+      "expo-audio",
+      "expo-asset"
     ],
     "experiments": {
       "typedRoutes": true

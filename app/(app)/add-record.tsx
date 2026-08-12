@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Image,
   Pressable,
@@ -8,6 +8,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { Badge } from '@/src/components/atoms/Badge';
 import { Button } from '@/src/components/atoms/Button';
@@ -21,10 +22,17 @@ import { getWhatsappSamplesForBusiness } from '@/src/data/whatsappSamples';
 import { showAlert } from '@/src/lib/alert';
 import { extractRecord } from '@/src/lib/extract';
 import { isApiEnabled } from '@/src/lib/api';
+import { EXPO_AUDIO_UNAVAILABLE } from '@/src/lib/expoAudio';
+import {
+  cancelRecording,
+  startRecording,
+  stopRecording,
+  transcribeEnglish,
+} from '@/src/lib/voiceCapture';
 import { useAppStore } from '@/src/store/appStore';
 import { colors, radii, spacing, typography } from '@/src/theme';
 
-type Mode = 'menu' | 'whatsapp' | 'sms' | 'manual' | 'scanner';
+type Mode = 'menu' | 'whatsapp' | 'sms' | 'manual' | 'scanner' | 'voice';
 
 export default function AddRecordScreen() {
   const setPending = useAppStore((s) => s.setPendingExtraction);
@@ -43,6 +51,16 @@ export default function AddRecordScreen() {
   const [paid, setPaid] = useState('185000');
   const [customer, setCustomer] = useState('');
   const [pickedUri, setPickedUri] = useState<string | null>(null);
+  const [pickedBase64, setPickedBase64] = useState<string | null>(null);
+  const [recording, setRecording] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
+  const [transcript, setTranscript] = useState('');
+
+  useEffect(() => {
+    return () => {
+      void cancelRecording();
+    };
+  }, []);
 
   async function runExtract(
     build: () => Promise<Awaited<ReturnType<typeof extractRecord>>>,
@@ -82,16 +100,68 @@ export default function AddRecordScreen() {
     }
     const result =
       from === 'camera'
-        ? await ImagePicker.launchCameraAsync({ quality: 0.7, allowsEditing: true })
-        : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7 });
+        ? await ImagePicker.launchCameraAsync({ quality: 0.7, allowsEditing: true, base64: true })
+        : await ImagePicker.launchImageLibraryAsync({
+            mediaTypes: ['images'],
+            quality: 0.7,
+            base64: true,
+          });
     if (result.canceled || !result.assets[0]?.uri) return;
     setPickedUri(result.assets[0].uri);
+    setPickedBase64(result.assets[0].base64 ?? null);
+  }
+
+  async function toggleVoiceSale() {
+    if (transcribing || loading) return;
+
+    if (recording) {
+      try {
+        setRecording(false);
+        setTranscribing(true);
+        const uri = await stopRecording();
+        const english = await transcribeEnglish(uri);
+        setTranscript(english);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Could not transcribe your voice sale.';
+        showAlert(
+          'Voice sale',
+          /ExpoAudio|ExponentAV|native module/i.test(msg) ? EXPO_AUDIO_UNAVAILABLE : msg,
+        );
+      } finally {
+        setTranscribing(false);
+      }
+      return;
+    }
+
+    try {
+      if (!isApiEnabled()) {
+        showAlert('Voice sale', 'Connect FreBob API so FreBob can transcribe your voice sale.');
+        return;
+      }
+      await startRecording();
+      setRecording(true);
+    } catch (err) {
+      setRecording(false);
+      const msg = err instanceof Error ? err.message : 'Could not start recording.';
+      showAlert(
+        'Voice sale',
+        /ExpoAudio|ExponentAV|native module/i.test(msg) ? EXPO_AUDIO_UNAVAILABLE : msg,
+      );
+    }
   }
 
   if (loading) {
     return (
       <PageCanvas scroll={false}>
-        <LoadingBlock label="Reading business details…" />
+        <LoadingBlock
+          label={
+            mode === 'scanner'
+              ? 'Reading receipt…'
+              : mode === 'voice'
+                ? 'Reading your sale…'
+                : 'Reading business details…'
+          }
+        />
       </PageCanvas>
     );
   }
@@ -99,7 +169,18 @@ export default function AddRecordScreen() {
   if (mode !== 'menu') {
     return (
       <PageCanvas>
-        <Button title="← Back" variant="ghost" onPress={() => setMode('menu')} />
+        <Button
+          title="← Back"
+          variant="ghost"
+          onPress={() => {
+            setPickedUri(null);
+            setPickedBase64(null);
+            setRecording(false);
+            setTranscribing(false);
+            void cancelRecording();
+            setMode('menu');
+          }}
+        />
         {mode === 'whatsapp' ? (
           <>
             <EnterFade>
@@ -225,6 +306,8 @@ export default function AddRecordScreen() {
                         extractRecord({
                           source: 'scanner',
                           imageUri: pickedUri,
+                          imageBase64: pickedBase64 ?? undefined,
+                          mimeType: 'image/jpeg',
                           text: 'Receipt image capture',
                         }),
                       {
@@ -246,6 +329,63 @@ export default function AddRecordScreen() {
                 }
               />
             )}
+          </>
+        ) : null}
+
+        {mode === 'voice' ? (
+          <>
+            <EnterFade>
+              <SurfaceHeader
+                brand
+                title="Voice sale"
+                subtitle="Speak a sale in English. FreBob turns it into text for review."
+              />
+            </EnterFade>
+            <Enter delay={60}>
+              <Panel>
+                <Pressable
+                  onPress={() => void toggleVoiceSale()}
+                  disabled={transcribing || loading}
+                  style={[
+                    styles.micBtn,
+                    recording && styles.micBtnRecording,
+                    (transcribing || loading) && { opacity: 0.5 },
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={recording ? 'Stop recording' : 'Record voice sale'}>
+                  <Ionicons
+                    name={recording ? 'stop' : 'mic-outline'}
+                    size={28}
+                    color={recording ? colors.white : colors.primary}
+                  />
+                </Pressable>
+                <Text style={styles.voiceStatus}>
+                  {transcribing
+                    ? 'Transcribing…'
+                    : recording
+                      ? 'Recording… tap to stop'
+                      : 'Tap the mic and describe the sale in English'}
+                </Text>
+                <TextInput
+                  multiline
+                  value={transcript}
+                  onChangeText={setTranscript}
+                  style={styles.area}
+                  editable={!recording && !transcribing}
+                  placeholder="Ada paid 20,000 for two 25W chargers in cash…"
+                  placeholderTextColor={colors.textMuted}
+                />
+                <Button
+                  title="Extract sale"
+                  disabled={!transcript.trim() || recording || transcribing}
+                  onPress={() =>
+                    runExtract(() =>
+                      extractRecord({ source: 'voice', text: transcript.trim() }),
+                    )
+                  }
+                />
+              </Panel>
+            </Enter>
           </>
         ) : null}
 
@@ -344,7 +484,20 @@ export default function AddRecordScreen() {
             icon="scan-outline"
             onPress={() => {
               setPickedUri(null);
+              setPickedBase64(null);
               setMode('scanner');
+            }}
+          />
+          <RecordSourceCard
+            title="Voice sale"
+            description="Speak a sale in English. FreBob turns it into text for review."
+            status="Available"
+            icon="mic-outline"
+            onPress={() => {
+              setTranscript('');
+              setRecording(false);
+              setTranscribing(false);
+              setMode('voice');
             }}
           />
           <RecordSourceCard
@@ -389,6 +542,28 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   rowActions: { flexDirection: 'row', gap: spacing.sm },
+  micBtn: {
+    alignSelf: 'center',
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.secondary,
+    borderWidth: 1.5,
+    borderColor: 'rgba(75, 31, 166, 0.28)',
+    marginBottom: spacing.sm,
+  },
+  micBtnRecording: {
+    backgroundColor: colors.primary,
+    borderColor: 'rgba(255,255,255,0.35)',
+  },
+  voiceStatus: {
+    ...typography.caption,
+    color: colors.textMuted,
+    textAlign: 'center',
+    marginBottom: spacing.sm,
+  },
   preview: {
     width: '100%',
     height: 220,

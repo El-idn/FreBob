@@ -78,7 +78,9 @@ export default function ReviewScreen() {
           label={
             pending.source === 'whatsapp' || pending.source === 'sms'
               ? 'Simulation'
-              : pending.source
+              : pending.source === 'voice'
+                ? 'Voice sale'
+                : pending.source
           }
           tone="simulation"
         />
