@@ -14,5 +14,7 @@ export { PeriodTabs } from './PeriodTabs';
 export { QuickActionCard } from './QuickActionCard';
 export { RecordSourceCard } from './RecordSourceCard';
 export { SearchField } from './SearchField';
+export { SelectField } from './SelectField';
+export type { SelectOption } from './SelectField';
 export { SheetModal } from './SheetModal';
 export { SurfaceHeader } from './SurfaceHeader';

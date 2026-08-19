@@ -1,16 +1,19 @@
 import { useState } from 'react';
 import { StyleSheet, Switch, Text, View } from 'react-native';
-import { ChoiceChip, ChipGroup, Enter, EnterFade, SectionLabel } from '@/src/components/atoms';
-import { Panel, SurfaceHeader } from '@/src/components/molecules';
+import { Enter, EnterFade, SectionLabel } from '@/src/components/atoms';
+import { Field, Panel, SelectField, SurfaceHeader } from '@/src/components/molecules';
 import { PageCanvas } from '@/src/components/organisms';
 import { Button } from '@/src/components/atoms/Button';
-import { Field } from '@/src/components/molecules';
 import { BUSINESS_CATEGORIES, CURRENCIES, LANGUAGES } from '@/src/data/constants';
 import { showAlert } from '@/src/lib/alert';
 import { useAppStore } from '@/src/store/appStore';
 import type { LanguageCode } from '@/src/types';
 import { useBreakpoint } from '@/src/hooks/useBreakpoint';
-import { colors, radii, spacing, typography } from '@/src/theme';
+import { AUTH_CARD_MAX, colors, radii, spacing, typography } from '@/src/theme';
+
+const CATEGORY_OPTIONS = BUSINESS_CATEGORIES.map((c) => ({ label: c, value: c }));
+const CURRENCY_OPTIONS = CURRENCIES.map((c) => ({ label: c.label, value: c.code }));
+const LANGUAGE_OPTIONS = LANGUAGES.map((l) => ({ label: l.label, value: l.code }));
 
 export default function BusinessSettingsScreen() {
   const { isLarge } = useBreakpoint();
@@ -28,6 +31,10 @@ export default function BusinessSettingsScreen() {
   const [paymentAlerts, setPaymentAlerts] = useState(true);
   const [aiSuggestions, setAiSuggestions] = useState(true);
   const [saving, setSaving] = useState(false);
+
+  const sheetStyle = isLarge
+    ? { maxWidth: AUTH_CARD_MAX, alignSelf: 'center' as const, width: '100%' as const }
+    : undefined;
 
   async function save() {
     setSaving(true);
@@ -68,18 +75,14 @@ export default function BusinessSettingsScreen() {
           <SectionLabel>Business info</SectionLabel>
           <Panel style={styles.panelGap}>
             <Field label="Business name" value={name} onChangeText={setName} />
-            <Text style={typography.label}>Category</Text>
-            <ChipGroup>
-              {BUSINESS_CATEGORIES.slice(0, 6).map((c) => (
-                <ChoiceChip
-                  key={c}
-                  label={c}
-                  selected={category === c}
-                  tone="soft"
-                  onPress={() => setCategory(c)}
-                />
-              ))}
-            </ChipGroup>
+            <SelectField
+              label="Category"
+              value={category}
+              options={CATEGORY_OPTIONS}
+              onChange={setCategory}
+              modalTitle="Choose category"
+              sheetStyle={sheetStyle}
+            />
             <Field label="Location" value={location} onChangeText={setLocation} />
             <Field
               label="WhatsApp business phone"
@@ -93,30 +96,22 @@ export default function BusinessSettingsScreen() {
         <Enter delay={80} style={isLarge ? styles.half : undefined}>
           <SectionLabel>Regional</SectionLabel>
           <Panel style={styles.panelGap}>
-            <Text style={typography.label}>Currency</Text>
-            <ChipGroup>
-              {CURRENCIES.map((c) => (
-                <ChoiceChip
-                  key={c.code}
-                  label={c.label}
-                  selected={currency === c.code}
-                  tone="soft"
-                  onPress={() => setCurrency(c.code)}
-                />
-              ))}
-            </ChipGroup>
-            <Text style={[typography.label, { marginTop: 4 }]}>Language</Text>
-            <ChipGroup>
-              {LANGUAGES.map((l) => (
-                <ChoiceChip
-                  key={l.code}
-                  label={l.label}
-                  selected={language === l.code}
-                  tone="soft"
-                  onPress={() => setLanguage(l.code as LanguageCode)}
-                />
-              ))}
-            </ChipGroup>
+            <SelectField
+              label="Currency"
+              value={currency}
+              options={CURRENCY_OPTIONS}
+              onChange={setCurrency}
+              modalTitle="Choose currency"
+              sheetStyle={sheetStyle}
+            />
+            <SelectField
+              label="Language"
+              value={language}
+              options={LANGUAGE_OPTIONS}
+              onChange={(v) => setLanguage(v as LanguageCode)}
+              modalTitle="Choose language"
+              sheetStyle={sheetStyle}
+            />
           </Panel>
         </Enter>
 

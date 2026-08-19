@@ -1,21 +1,18 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Wordmark } from '@/src/components/organisms/Wordmark';
 import { BobAvatar } from '@/src/components/organisms/BobAvatar';
 import { OnboardingArt } from '@/src/components/organisms/OnboardingArt';
 import { Button, ChoiceChip, ChipGroup } from '@/src/components/atoms';
+import { SelectField } from '@/src/components/molecules';
 import { BUSINESS_CATEGORIES, LANGUAGES } from '@/src/data/constants';
 import { useBreakpoint } from '@/src/hooks/useBreakpoint';
 import type { LanguageCode } from '@/src/types';
 import { AUTH_CARD_MAX, colors, radii, spacing, typography } from '@/src/theme';
+
+const CATEGORY_OPTIONS = BUSINESS_CATEGORIES.map((c) => ({ label: c, value: c }));
 
 const SLIDES = [
   {
@@ -56,6 +53,10 @@ export default function WelcomeScreen() {
   const isLast = index === totalSteps - 1;
   const slide = SLIDES[index];
 
+  const sheetStyle = isLarge
+    ? { maxWidth: AUTH_CARD_MAX, alignSelf: 'center' as const, width: '100%' as const }
+    : undefined;
+
   return (
     <SafeAreaView style={styles.safe}>
       <ScrollView
@@ -85,18 +86,16 @@ export default function WelcomeScreen() {
                   Two quick answers so FreBob speaks your language.
                 </Text>
 
-                <Text style={styles.label}>What kind of business do you run?</Text>
-                <ChipGroup>
-                  {BUSINESS_CATEGORIES.map((c) => (
-                    <ChoiceChip
-                      key={c}
-                      label={c}
-                      selected={category === c}
-                      tone="soft"
-                      onPress={() => setCategory(c)}
-                    />
-                  ))}
-                </ChipGroup>
+                <SelectField
+                  label="What kind of business do you run?"
+                  labelStyle={styles.label}
+                  placeholder="Select category"
+                  value={category}
+                  options={CATEGORY_OPTIONS}
+                  onChange={setCategory}
+                  modalTitle="Choose category"
+                  sheetStyle={sheetStyle}
+                />
 
                 <Text style={[styles.label, { marginTop: spacing.md }]}>Preferred language</Text>
                 <ChipGroup>
@@ -203,9 +202,7 @@ const styles = StyleSheet.create({
     lineHeight: 22,
   },
   label: { ...typography.label, marginTop: spacing.sm, color: colors.primary },
-  langChip: {
-    width: '47%',
-  },
+  langChip: { width: '47%' },
   dots: { flexDirection: 'row', justifyContent: 'center', gap: 6, marginTop: spacing.sm },
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: 'rgba(75, 31, 166, 0.2)' },
   dotActive: { width: 24, backgroundColor: colors.primary },

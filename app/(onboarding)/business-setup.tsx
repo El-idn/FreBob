@@ -1,25 +1,25 @@
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import {
-  Modal,
-  Pressable,
   ScrollView,
   StyleSheet,
   Switch,
   Text,
   View,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 import { BobAvatar } from '@/src/components/organisms/BobAvatar';
 import { Wordmark } from '@/src/components/organisms/Wordmark';
 import { Button } from '@/src/components/atoms/Button';
-import { Field } from '@/src/components/molecules';
+import { Field, SelectField } from '@/src/components/molecules';
 import { Screen } from '@/src/components/organisms/Screen';
 import { BUSINESS_CATEGORIES, CURRENCIES } from '@/src/data/constants';
 import { useBreakpoint } from '@/src/hooks/useBreakpoint';
 import { useAppStore } from '@/src/store/appStore';
 import type { LanguageCode } from '@/src/types';
 import { AUTH_CARD_MAX, colors, radii, spacing, typography } from '@/src/theme';
+
+const CATEGORY_OPTIONS = BUSINESS_CATEGORIES.map((c) => ({ label: c, value: c }));
+const CURRENCY_OPTIONS = CURRENCIES.map((c) => ({ label: c.label, value: c.code }));
 
 export default function BusinessSetupScreen() {
   const router = useRouter();
@@ -33,16 +33,18 @@ export default function BusinessSetupScreen() {
       ? params.category
       : '';
   const [category, setCategory] = useState(initialCategory);
-  const [categoryOpen, setCategoryOpen] = useState(false);
   const [address, setAddress] = useState('');
   const [phone, setPhone] = useState('');
   const [currency, setCurrency] = useState('NGN');
-  const [currencyOpen, setCurrencyOpen] = useState(false);
   const [whatsappAccess, setWhatsappAccess] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [loading, setLoading] = useState(false);
 
   const language = (params.language as LanguageCode) || 'en';
+
+  const sheetStyle = isLarge
+    ? { maxWidth: AUTH_CARD_MAX, alignSelf: 'center' as const, width: '100%' as const }
+    : undefined;
 
   function finish() {
     if (name.trim().length < 2) {
@@ -94,91 +96,26 @@ export default function BusinessSetupScreen() {
             error={error?.includes('name') ? error : undefined}
           />
 
-          <Text style={[typography.label, styles.fieldLabelPurple]}>Category</Text>
-          <Pressable
-            onPress={() => setCategoryOpen(true)}
-            style={styles.select}
-            accessibilityRole="button"
-            accessibilityLabel="Choose business category">
-            <Text style={styles.selectValue}>{category || 'Select category'}</Text>
-            <Ionicons name="chevron-down" size={18} color={colors.textMuted} />
-          </Pressable>
+          <SelectField
+            label="Category"
+            labelStyle={styles.fieldLabelPurple}
+            placeholder="Select category"
+            value={category}
+            options={CATEGORY_OPTIONS}
+            onChange={setCategory}
+            modalTitle="Choose category"
+            sheetStyle={sheetStyle}
+          />
 
-          <Modal
-            visible={categoryOpen}
-            transparent
-            animationType="fade"
-            onRequestClose={() => setCategoryOpen(false)}>
-            <Pressable style={styles.modalBackdrop} onPress={() => setCategoryOpen(false)}>
-              <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
-                <Text style={styles.modalTitle}>Choose category</Text>
-                <ScrollView style={styles.modalList}>
-                  {BUSINESS_CATEGORIES.map((c) => {
-                    const on = category === c;
-                    return (
-                      <Pressable
-                        key={c}
-                        onPress={() => {
-                          setCategory(c);
-                          setCategoryOpen(false);
-                        }}
-                        style={[styles.option, on && styles.optionOn]}>
-                        <Text style={[styles.optionText, on && styles.optionTextOn]}>{c}</Text>
-                        {on ? (
-                          <Ionicons name="checkmark" size={18} color={colors.primary} />
-                        ) : null}
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
-              </Pressable>
-            </Pressable>
-          </Modal>
-
-          <Text style={[typography.label, styles.fieldLabelPurple]}>Currency</Text>
-          <Pressable
-            onPress={() => setCurrencyOpen(true)}
-            style={styles.select}
-            accessibilityRole="button"
-            accessibilityLabel="Choose currency">
-            <Text style={styles.selectValue}>
-              {CURRENCIES.find((c) => c.code === currency)?.label ?? currency}
-            </Text>
-            <Ionicons name="chevron-down" size={18} color={colors.textMuted} />
-          </Pressable>
-
-          <Modal
-            visible={currencyOpen}
-            transparent
-            animationType="fade"
-            onRequestClose={() => setCurrencyOpen(false)}>
-            <Pressable style={styles.modalBackdrop} onPress={() => setCurrencyOpen(false)}>
-              <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
-                <Text style={styles.modalTitle}>Choose currency</Text>
-                <ScrollView style={styles.modalList}>
-                  {CURRENCIES.map((c) => {
-                    const on = currency === c.code;
-                    return (
-                      <Pressable
-                        key={c.code}
-                        onPress={() => {
-                          setCurrency(c.code);
-                          setCurrencyOpen(false);
-                        }}
-                        style={[styles.option, on && styles.optionOn]}>
-                        <Text style={[styles.optionText, on && styles.optionTextOn]}>
-                          {c.label}
-                        </Text>
-                        {on ? (
-                          <Ionicons name="checkmark" size={18} color={colors.primary} />
-                        ) : null}
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
-              </Pressable>
-            </Pressable>
-          </Modal>
+          <SelectField
+            label="Currency"
+            labelStyle={styles.fieldLabelPurple}
+            value={currency}
+            options={CURRENCY_OPTIONS}
+            onChange={setCurrency}
+            modalTitle="Choose currency"
+            sheetStyle={sheetStyle}
+          />
 
           <Field label="Address / location" value={address} onChangeText={setAddress} />
           <Field
@@ -238,62 +175,6 @@ const styles = StyleSheet.create({
   title: { fontSize: 24, fontWeight: '800', color: colors.primary },
   sub: { ...typography.body, color: colors.textMuted },
   fieldLabelPurple: { color: colors.primary },
-  select: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    borderWidth: 1.5,
-    borderColor: 'rgba(75,31,166,0.28)',
-    borderRadius: radii.md,
-    backgroundColor: colors.surface,
-    paddingHorizontal: 14,
-    paddingVertical: 14,
-    shadowColor: '#2A1060',
-    shadowOpacity: 0.16,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 5 },
-    elevation: 4,
-  },
-  selectValue: { fontSize: 15, fontWeight: '600', color: colors.text, flex: 1 },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(20,12,40,0.5)',
-    justifyContent: 'center',
-    padding: spacing.lg,
-  },
-  modalSheet: {
-    backgroundColor: colors.surface,
-    borderRadius: radii.xl,
-    borderWidth: 2,
-    borderColor: 'rgba(75,31,166,0.25)',
-    maxHeight: '70%',
-    paddingVertical: spacing.md,
-    overflow: 'hidden',
-    shadowColor: '#2A1060',
-    shadowOpacity: 0.35,
-    shadowRadius: 32,
-    shadowOffset: { width: 0, height: 16 },
-    elevation: 16,
-  },
-  modalTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: colors.text,
-    paddingHorizontal: spacing.lg,
-    marginBottom: spacing.sm,
-  },
-  modalList: { paddingHorizontal: spacing.sm },
-  option: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.md,
-    paddingVertical: 14,
-    borderRadius: radii.md,
-  },
-  optionOn: { backgroundColor: 'rgba(75,31,166,0.08)' },
-  optionText: { fontSize: 15, fontWeight: '600', color: colors.text },
-  optionTextOn: { color: colors.primary },
   consent: {
     flexDirection: 'row',
     alignItems: 'flex-start',

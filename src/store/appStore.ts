@@ -2,12 +2,13 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import { create } from 'zustand';
 import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
-import { DEMO_BUSINESS, DEMO_USER, SEED_CUSTOMERS, SEED_ORDERS, SEED_PRODUCTS } from '@/src/data/seed';
-import { DEMO_MEMORIES, SEED_SYSTEM_NOTIFICATIONS } from '@/src/data/demoUi';
+import { DEMO_BUSINESS, DEMO_USER, SEED_CUSTOMERS, SEED_ORDERS, SEED_PRODUCTS, getSeedForCategory } from '@/src/data/seed';
+import { DEMO_MEMORIES, SEED_SYSTEM_NOTIFICATIONS, getDemoMemoriesForCategory } from '@/src/data/demoUi';
 import { TOUR_STEP_COUNT } from '@/src/data/tour';
-import { apiAddProduct, apiApprove, apiCancelOrder, apiChat, apiCreateBusiness, apiFetchBusinessBundle, apiRecordPayment, apiReject, apiUpdateBusiness, bindApiSession, isApiEnabled } from '@/src/lib/api';
+import { apiAddProduct, apiApprove, apiCancelOrder, apiChat, apiCreateBusiness, apiFetchBusinessBundle, apiRecordPayment, apiReject, apiUpdateBusiness, apiUpdateProductStock, bindApiSession, isApiEnabled } from '@/src/lib/api';
 import { getAccessToken, signOutRemote } from '@/src/lib/auth';
 import { isToday, uid } from '@/src/lib/money';
+import { findLocalProductMatch } from '@/src/lib/productMatch';
 import type {
   AppNotification,
   ApprovedConversation,
@@ -163,6 +164,10 @@ type SessionState = {
     available: number;
     lowStockThreshold?: number;
   }) => Promise<{ ok: true; id: string } | { ok: false; reason: string }>;
+  updateProductStock: (
+    productId: string,
+    available: number,
+  ) => Promise<{ ok: true } | { ok: false; reason: string }>;
   addMemory: (note: Omit<MemoryNote, 'id' | 'createdAt'>) => string;
   confirmMemory: (id: string) => void;
   dismissMemory: (id: string) => void;
@@ -201,10 +206,28 @@ function parseStarterProducts(text: string): Array<{ name: string; unitPrice: nu
     .map((name) => ({ name, unitPrice: 10_000, available: 10 }));
 }
 
+function captureSourceLabel(source: Order['source']): string {
+  switch (source) {
+    case 'voice':
+      return 'Voice sale';
+    case 'whatsapp':
+      return 'WhatsApp';
+    case 'sms':
+      return 'SMS';
+    case 'scanner':
+      return 'Scanner';
+    case 'manual':
+      return 'Quick sale';
+    default:
+      return source;
+  }
+}
+
 function buildDerivedNotifications(input: {
   products: Product[];
   customers: Customer[];
   orders: Order[];
+  inventoryEvents: InventoryEvent[];
   dismissed: string[];
   previous: AppNotification[];
 }): AppNotification[] {
@@ -251,6 +274,62 @@ function buildDerivedNotifications(input: {
     });
   }
 
+  const saleCutoff = Date.now() - 48 * 60 * 60 * 1000;
+  const recentSales = input.orders
+    .filter((o) => o.orderStatus !== 'cancelled' && new Date(o.createdAt).getTime() >= saleCutoff)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, 10);
+  for (const o of recentSales) {
+    const item = o.items[0];
+    const productBit = item
+      ? `${item.quantity}× ${item.productName}`
+      : 'order';
+    built.push({
+      id: `nsale_${o.id}`,
+      kind: 'order',
+      title: 'Sale recorded',
+      body: `${captureSourceLabel(o.source)} · ${productBit} · ₦${o.total.toLocaleString('en-NG')}`,
+      read: false,
+      href: `/(app)/order/${o.id}`,
+      createdAt: o.createdAt,
+    });
+  }
+
+  const unknownToday = input.orders.filter((o) => {
+    if (o.orderStatus === 'cancelled' || !isToday(o.createdAt)) return false;
+    const item = o.items[0];
+    if (!item) return false;
+    if (item.productId === 'unknown' || !item.productId) return true;
+    return !findLocalProductMatch(input.products, item.productName, item.variant);
+  });
+  if (unknownToday.length > 0) {
+    built.push({
+      id: 'ninv_unknown_today',
+      kind: 'inventory',
+      title: 'Update inventory',
+      body: `${unknownToday.length} sale${unknownToday.length === 1 ? '' : 's'} today used products FreBob could not match. Add or link them so stock stays accurate.`,
+      read: false,
+      href: '/(app)/inventory',
+      createdAt: now,
+    });
+  }
+
+  const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const recentRestock = input.inventoryEvents.some(
+    (e) => e.type === 'restock' && new Date(e.createdAt).getTime() >= weekAgo,
+  );
+  if (input.products.length > 0 && !recentRestock) {
+    built.push({
+      id: 'ninv_weekly_check',
+      kind: 'inventory',
+      title: 'Confirm stock levels',
+      body: 'No stock updates in the last 7 days. Confirm quantities so reports stay accurate.',
+      read: false,
+      href: '/(app)/inventory',
+      createdAt: now,
+    });
+  }
+
   for (const tip of SEED_SYSTEM_NOTIFICATIONS) {
     built.push(tip);
   }
@@ -264,17 +343,33 @@ function buildDerivedNotifications(input: {
     }));
 }
 
-function seedState() {
+function seedState(category?: string) {
+  const seed = getSeedForCategory(category);
   const welcome = WELCOME_MSG();
   const threadId = uid('thread');
-  const products = SEED_PRODUCTS.map((p) => ({ ...p }));
-  const customers = SEED_CUSTOMERS.map((c) => ({ ...c }));
-  const orders = SEED_ORDERS.map((o) => ({ ...o }));
-  const memories = DEMO_MEMORIES.map((m) => ({ ...m }));
+  const products = seed.products.map((p) => ({ ...p }));
+  const customers = seed.customers.map((c) => ({ ...c }));
+  const orders = seed.orders.map((o) => ({ ...o }));
+  const memories = getDemoMemoriesForCategory(category);
+  const firstOrder = orders[0];
+  const firstProduct = products.find((p) => firstOrder?.items[0]?.productId === p.id) ?? products[1];
+  const seedInvEvent = firstOrder && firstProduct
+    ? {
+        id: 'inv_seed_1',
+        productId: firstProduct.id,
+        productName: firstProduct.name,
+        type: 'reserve' as const,
+        quantity: firstOrder.items[0]?.quantity ?? 1,
+        orderId: firstOrder.id,
+        createdAt: firstOrder.createdAt,
+      }
+    : null;
+  const inventoryEvents = seedInvEvent ? [seedInvEvent] : [];
   const notifications = buildDerivedNotifications({
     products,
     customers,
     orders,
+    inventoryEvents,
     dismissed: [],
     previous: [],
   });
@@ -284,17 +379,7 @@ function seedState() {
     customers,
     orders,
     payments: [] as Payment[],
-    inventoryEvents: [
-      {
-        id: 'inv_seed_1',
-        productId: 'prod_a05',
-        productName: 'Samsung A05',
-        type: 'reserve' as const,
-        quantity: 1,
-        orderId: 'ord_seed_1',
-        createdAt: SEED_ORDERS[0]!.createdAt,
-      },
-    ],
+    inventoryEvents,
     pendingExtraction: null as PendingExtraction | null,
     chatThreads: [
       {
@@ -356,6 +441,7 @@ function syncNotifications(
       products: state.products,
       customers: state.customers,
       orders: state.orders,
+      inventoryEvents: state.inventoryEvents,
       dismissed: state.dismissedNotificationIds,
       previous: state.notifications,
     }),
@@ -545,17 +631,17 @@ export const useAppStore = create<SessionState>()(
         }
 
         // Demo / offline onboarding only (Explore Demo + UI preview)
+        const catSeed = getSeedForCategory(business.category);
         const nextBusiness: Business = {
-          ...DEMO_BUSINESS,
-          ...state.business,
+          ...catSeed.business,
           ...business,
           preferredLanguage: language,
-          currency: business.currency || state.business?.currency || DEMO_BUSINESS.currency,
-          phone: business.phone ?? state.business?.phone,
+          currency: business.currency || DEMO_BUSINESS.currency,
+          phone: business.phone ?? undefined,
           whatsappAccessEnabled: extras?.whatsappAccessEnabled ?? business.whatsappAccessEnabled,
         };
 
-        let products = state.products;
+        let products = catSeed.products.map((p) => ({ ...p }));
         const starter = extras?.starterProducts?.trim();
         if (starter) {
           const parsed = parseStarterProducts(starter);
@@ -577,7 +663,7 @@ export const useAppStore = create<SessionState>()(
           if (additions.length) products = [...additions, ...products];
         }
 
-        let memories = state.memories;
+        let memories = getDemoMemoriesForCategory(business.category);
         const notes = extras?.inventoryNotes?.trim();
         if (notes) {
           memories = [
@@ -593,15 +679,37 @@ export const useAppStore = create<SessionState>()(
           ];
         }
 
+        const catOrders = catSeed.orders.map((o) => ({ ...o }));
+        const catCustomers = catSeed.customers.map((c) => ({ ...c }));
+        const catFirstOrder = catOrders[0];
+        const catFirstProd = products.find(
+          (p) => catFirstOrder?.items[0]?.productId === p.id,
+        ) ?? products[1];
+        const catInvEvent = catFirstOrder && catFirstProd
+          ? [{
+              id: 'inv_seed_1',
+              productId: catFirstProd.id,
+              productName: catFirstProd.name,
+              type: 'reserve' as const,
+              quantity: catFirstOrder.items[0]?.quantity ?? 1,
+              orderId: catFirstOrder.id,
+              createdAt: catFirstOrder.createdAt,
+            }]
+          : [];
+
         set({
           hasOnboarded: true,
           language,
           business: nextBusiness,
           products,
+          customers: catCustomers,
+          orders: catOrders,
+          payments: [],
+          inventoryEvents: catInvEvent,
           memories,
           user: state.user
             ? { ...state.user, language }
-            : { ...DEMO_USER, language },
+            : { ...catSeed.user, language },
         });
         syncNotifications(set, get);
       },
@@ -838,26 +946,62 @@ export const useAppStore = create<SessionState>()(
           return get().approvePending();
         }
 
+        let orderId: string;
+        let order: Order;
         try {
-          const { orderId } = await apiApprove({
+          const approved = await apiApprove({
             extractionId: pending.id,
             fields: pending.fields,
             sourceText: pending.sourceText,
             sourceLabel: pending.sourceLabel,
           });
-          const scanId = pending.scanId;
-          const now = new Date().toISOString();
-          const conversation: ApprovedConversation | null = pending.sourceText.trim()
-            ? {
-                id: uid('conv'),
-                sourceLabel: pending.sourceLabel || `${pending.source} · ${pending.fields.productName}`,
-                sourceText: pending.sourceText.trim().slice(0, 4000),
-                createdAt: now,
-                orderId,
-              }
-            : null;
-          set((state) => ({
+          orderId = approved.orderId;
+          order = approved.order;
+        } catch (err) {
+          return {
+            ok: false,
+            reason: err instanceof Error ? err.message : 'Approve failed',
+          };
+        }
+
+        const scanId = pending.scanId;
+        const now = new Date().toISOString();
+        const f = pending.fields;
+        const conversation: ApprovedConversation | null = pending.sourceText.trim()
+          ? {
+              id: uid('conv'),
+              sourceLabel: pending.sourceLabel || `${pending.source} · ${f.productName}`,
+              sourceText: pending.sourceText.trim().slice(0, 4000),
+              createdAt: now,
+              orderId,
+            }
+          : null;
+
+        set((state) => {
+          const payment: Payment | null =
+            order.amountPaid > 0
+              ? {
+                  id: uid('pay'),
+                  orderId: order.id,
+                  amount: order.amountPaid,
+                  method: f.paymentMethod,
+                  createdAt: order.createdAt || now,
+                }
+              : null;
+
+          const customers = state.customers.map((c) =>
+            order.balance > 0 && c.id === order.customerId
+              ? { ...c, balanceOwed: c.balanceOwed + order.balance }
+              : c,
+          );
+
+          return {
             pendingExtraction: null,
+            orders: [order, ...state.orders.filter((o) => o.id !== order.id)],
+            payments: payment
+              ? [payment, ...state.payments.filter((p) => p.orderId !== order.id)]
+              : state.payments,
+            customers,
             conversations: conversation
               ? [conversation, ...(state.conversations ?? [])]
               : state.conversations ?? [],
@@ -866,15 +1010,16 @@ export const useAppStore = create<SessionState>()(
                   s.id === scanId ? { ...s, status: 'converted' as const } : s,
                 )
               : state.scans,
-          }));
-          await get().syncFromApi();
-          return { ok: true, orderId };
-        } catch (err) {
-          return {
-            ok: false,
-            reason: err instanceof Error ? err.message : 'Approve failed',
           };
+        });
+        syncNotifications(set, get);
+
+        try {
+          await get().syncFromApi();
+        } catch {
+          // Approve already succeeded on the server; keep optimistic local state.
         }
+        return { ok: true, orderId };
       },
 
       rejectPending: () => {
@@ -912,6 +1057,8 @@ export const useAppStore = create<SessionState>()(
           orders: bundle.orders,
           memories: bundle.memories,
           conversations: bundle.conversations,
+          payments: bundle.payments,
+          inventoryEvents: bundle.inventoryEvents,
         });
         syncNotifications(set, get);
       },
@@ -920,8 +1067,6 @@ export const useAppStore = create<SessionState>()(
         if (isApiEnabled()) {
           try {
             await apiRecordPayment(orderId, amount, method);
-            await get().syncFromApi();
-            return { ok: true };
           } catch (err) {
             return {
               ok: false,
@@ -932,42 +1077,55 @@ export const useAppStore = create<SessionState>()(
 
         const state = get();
         const order = state.orders.find((o) => o.id === orderId);
-        if (!order) return { ok: false, reason: 'Order not found' };
-        if (order.orderStatus === 'cancelled') return { ok: false, reason: 'Order is cancelled' };
-        if (amount <= 0) return { ok: false, reason: 'Enter a payment amount' };
-        const pay = Math.min(amount, order.balance || order.total - order.amountPaid);
-        const amountPaid = order.amountPaid + pay;
-        const balance = Math.max(0, order.total - amountPaid);
-        const paymentStatus =
-          balance <= 0 ? 'paid' : amountPaid > 0 ? 'partially_paid' : 'unpaid';
-        const now = new Date().toISOString();
-        set({
-          orders: state.orders.map((o) =>
-            o.id === orderId ? { ...o, amountPaid, balance, paymentStatus } : o,
-          ),
-          payments: [
-            { id: uid('pay'), orderId, amount: pay, method, createdAt: now },
-            ...state.payments,
-          ],
-          customers: state.customers.map((c) =>
-            c.id === order.customerId
-              ? { ...c, balanceOwed: Math.max(0, c.balanceOwed - pay) }
-              : c,
-          ),
-          memories: [
-            {
-              id: uid('mem'),
-              title: `Payment · ${order.customerName}`,
-              body: `Recorded ₦${pay.toLocaleString('en-NG')} (${method}) on order ${orderId}.`,
-              trust: 'confirmed',
-              source: 'payment',
-              createdAt: now,
-              orderId,
-            },
-            ...state.memories,
-          ],
-        });
-        syncNotifications(set, get);
+        if (!isApiEnabled()) {
+          if (!order) return { ok: false, reason: 'Order not found' };
+          if (order.orderStatus === 'cancelled') return { ok: false, reason: 'Order is cancelled' };
+          if (amount <= 0) return { ok: false, reason: 'Enter a payment amount' };
+        }
+
+        if (order && order.orderStatus !== 'cancelled' && amount > 0) {
+          const pay = Math.min(amount, order.balance || order.total - order.amountPaid);
+          const amountPaid = order.amountPaid + pay;
+          const balance = Math.max(0, order.total - amountPaid);
+          const paymentStatus =
+            balance <= 0 ? 'paid' : amountPaid > 0 ? 'partially_paid' : 'unpaid';
+          const now = new Date().toISOString();
+          set({
+            orders: state.orders.map((o) =>
+              o.id === orderId ? { ...o, amountPaid, balance, paymentStatus } : o,
+            ),
+            payments: [
+              { id: uid('pay'), orderId, amount: pay, method, createdAt: now },
+              ...state.payments,
+            ],
+            customers: state.customers.map((c) =>
+              c.id === order.customerId
+                ? { ...c, balanceOwed: Math.max(0, c.balanceOwed - pay) }
+                : c,
+            ),
+            memories: [
+              {
+                id: uid('mem'),
+                title: `Payment · ${order.customerName}`,
+                body: `Recorded ₦${pay.toLocaleString('en-NG')} (${method}) on order ${orderId}.`,
+                trust: 'confirmed',
+                source: 'payment',
+                createdAt: now,
+                orderId,
+              },
+              ...state.memories,
+            ],
+          });
+          syncNotifications(set, get);
+        }
+
+        if (isApiEnabled()) {
+          try {
+            await get().syncFromApi();
+          } catch {
+            /* write already succeeded */
+          }
+        }
         return { ok: true };
       },
 
@@ -975,8 +1133,6 @@ export const useAppStore = create<SessionState>()(
         if (isApiEnabled()) {
           try {
             await apiCancelOrder(orderId);
-            await get().syncFromApi();
-            return { ok: true };
           } catch (err) {
             return {
               ok: false,
@@ -987,33 +1143,46 @@ export const useAppStore = create<SessionState>()(
 
         const state = get();
         const order = state.orders.find((o) => o.id === orderId);
-        if (!order) return { ok: false, reason: 'Order not found' };
-        if (order.orderStatus === 'cancelled') return { ok: false, reason: 'Already cancelled' };
-        set({
-          orders: state.orders.map((o) =>
-            o.id === orderId
-              ? { ...o, orderStatus: 'cancelled', paymentStatus: o.paymentStatus }
-              : o,
-          ),
-          customers: state.customers.map((c) =>
-            c.id === order.customerId
-              ? { ...c, balanceOwed: Math.max(0, c.balanceOwed - order.balance) }
-              : c,
-          ),
-          memories: [
-            {
-              id: uid('mem'),
-              title: `Cancelled · ${order.customerName}`,
-              body: `Order cancelled. Balance ₦${order.balance.toLocaleString('en-NG')} released from customer ledger.`,
-              trust: 'confirmed',
-              source: 'cancellation',
-              createdAt: new Date().toISOString(),
-              orderId,
-            },
-            ...state.memories,
-          ],
-        });
-        syncNotifications(set, get);
+        if (!isApiEnabled()) {
+          if (!order) return { ok: false, reason: 'Order not found' };
+          if (order.orderStatus === 'cancelled') return { ok: false, reason: 'Already cancelled' };
+        }
+
+        if (order && order.orderStatus !== 'cancelled') {
+          set({
+            orders: state.orders.map((o) =>
+              o.id === orderId
+                ? { ...o, orderStatus: 'cancelled', paymentStatus: o.paymentStatus }
+                : o,
+            ),
+            customers: state.customers.map((c) =>
+              c.id === order.customerId
+                ? { ...c, balanceOwed: Math.max(0, c.balanceOwed - order.balance) }
+                : c,
+            ),
+            memories: [
+              {
+                id: uid('mem'),
+                title: `Cancelled · ${order.customerName}`,
+                body: `Order cancelled. Balance ₦${order.balance.toLocaleString('en-NG')} released from customer ledger.`,
+                trust: 'confirmed',
+                source: 'cancellation',
+                createdAt: new Date().toISOString(),
+                orderId,
+              },
+              ...state.memories,
+            ],
+          });
+          syncNotifications(set, get);
+        }
+
+        if (isApiEnabled()) {
+          try {
+            await get().syncFromApi();
+          } catch {
+            /* write already succeeded */
+          }
+        }
         return { ok: true };
       },
 
@@ -1047,34 +1216,68 @@ export const useAppStore = create<SessionState>()(
         if (name.length < 2) return { ok: false, reason: 'Enter a product name' };
         if (input.unitPrice < 0) return { ok: false, reason: 'Price must be 0 or more' };
 
+        const available = Math.max(0, Math.floor(input.available));
+        const variant = input.variant?.trim() || undefined;
+        const lowStockThreshold = input.lowStockThreshold ?? 5;
+
         if (isApiEnabled()) {
+          let created: Product;
           try {
             const { product } = await apiAddProduct({
               name,
-              variant: input.variant?.trim() || undefined,
+              variant,
               unitPrice: input.unitPrice,
-              available: Math.max(0, Math.floor(input.available)),
-              lowStockThreshold: input.lowStockThreshold ?? 5,
+              available,
+              lowStockThreshold,
             });
-            await get().syncFromApi();
-            return { ok: true, id: product.id };
+            created = {
+              id: product.id,
+              name: product.name,
+              variant: product.variant,
+              unitPrice: Number(product.unitPrice),
+              available: Number(product.available),
+              reserved: Number(product.reserved),
+              lowStockThreshold: Number(product.lowStockThreshold),
+            };
           } catch (err) {
             return {
               ok: false,
               reason: err instanceof Error ? err.message : 'Could not add product',
             };
           }
+
+          set((state) => ({
+            products: [created, ...state.products.filter((p) => p.id !== created.id)],
+            inventoryEvents: [
+              {
+                id: uid('inv'),
+                productId: created.id,
+                productName: created.name,
+                type: 'restock' as const,
+                quantity: created.available,
+                createdAt: new Date().toISOString(),
+              },
+              ...state.inventoryEvents,
+            ],
+          }));
+          syncNotifications(set, get);
+          try {
+            await get().syncFromApi();
+          } catch {
+            /* write already succeeded */
+          }
+          return { ok: true, id: created.id };
         }
 
         const id = uid('prod');
         const product: Product = {
           id,
           name,
-          variant: input.variant?.trim() || undefined,
+          variant,
           unitPrice: input.unitPrice,
-          available: Math.max(0, Math.floor(input.available)),
+          available,
           reserved: 0,
-          lowStockThreshold: input.lowStockThreshold ?? 5,
+          lowStockThreshold,
         };
         set((state) => ({
           products: [product, ...state.products],
@@ -1092,6 +1295,56 @@ export const useAppStore = create<SessionState>()(
         }));
         syncNotifications(set, get);
         return { ok: true, id };
+      },
+
+      updateProductStock: async (productId, available) => {
+        const nextQty = Math.max(0, Math.floor(available));
+        if (isApiEnabled()) {
+          try {
+            await apiUpdateProductStock(productId, nextQty);
+          } catch (err) {
+            return {
+              ok: false,
+              reason: err instanceof Error ? err.message : 'Could not update stock',
+            };
+          }
+        }
+
+        const existing = get().products.find((p) => p.id === productId);
+        if (!isApiEnabled() && !existing) return { ok: false, reason: 'Product not found' };
+
+        if (existing) {
+          const delta = nextQty - existing.available;
+          set((state) => ({
+            products: state.products.map((p) =>
+              p.id === productId ? { ...p, available: nextQty } : p,
+            ),
+            inventoryEvents:
+              delta === 0
+                ? state.inventoryEvents
+                : [
+                    {
+                      id: uid('inv'),
+                      productId,
+                      productName: existing.name,
+                      type: 'restock' as const,
+                      quantity: Math.abs(delta),
+                      createdAt: new Date().toISOString(),
+                    },
+                    ...state.inventoryEvents,
+                  ],
+          }));
+          syncNotifications(set, get);
+        }
+
+        if (isApiEnabled()) {
+          try {
+            await get().syncFromApi();
+          } catch {
+            /* write already succeeded */
+          }
+        }
+        return { ok: true };
       },
 
       addMemory: (note) => {
@@ -1291,17 +1544,20 @@ export const useAppStore = create<SessionState>()(
         });
       },
 
-      resetDemo: () =>
+      resetDemo: () => {
+        const current = get();
+        const cat = current.business?.category;
         set({
-          ...seedState(),
-          business: get().business ?? DEMO_BUSINESS,
-          user: get().user ?? DEMO_USER,
-          language: get().language,
-          hasOnboarded: get().hasOnboarded,
-          isAuthenticated: get().isAuthenticated,
-          demoMode: get().demoMode,
+          ...seedState(cat),
+          business: current.business ?? DEMO_BUSINESS,
+          user: current.user ?? DEMO_USER,
+          language: current.language,
+          hasOnboarded: current.hasOnboarded,
+          isAuthenticated: current.isAuthenticated,
+          demoMode: current.demoMode,
           tourStep: null,
-        }),
+        });
+      },
 
       metrics: () => {
         const { orders, products, customers } = get();

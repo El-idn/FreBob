@@ -1,30 +1,37 @@
 import { router } from 'expo-router';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { ChoiceChip, ChipGroup, Enter, EnterFade, SectionLabel } from '@/src/components/atoms';
-import { ListRow, Panel, SurfaceHeader } from '@/src/components/molecules';
+import { Enter, EnterFade, SectionLabel } from '@/src/components/atoms';
+import { ListRow, Panel, SelectField, SurfaceHeader } from '@/src/components/molecules';
 import { PageCanvas } from '@/src/components/organisms';
 import { Button } from '@/src/components/atoms/Button';
+import { Pressable } from 'react-native';
 import { showAlert } from '@/src/lib/alert';
 import { useAppStore } from '@/src/store/appStore';
 import type { LanguageCode } from '@/src/types';
-import { colors, radii, spacing, typography } from '@/src/theme';
+import { useBreakpoint } from '@/src/hooks/useBreakpoint';
+import { AUTH_CARD_MAX, colors, radii, spacing, typography } from '@/src/theme';
 
-const LANGUAGES: { id: LanguageCode; label: string }[] = [
-  { id: 'en', label: 'English' },
-  { id: 'pcm', label: 'Pidgin' },
-  { id: 'yo', label: 'Yoruba' },
-  { id: 'ha', label: 'Hausa' },
-  { id: 'ig', label: 'Igbo' },
+const LANGUAGE_OPTIONS = [
+  { value: 'en', label: 'English' },
+  { value: 'pcm', label: 'Nigerian Pidgin' },
+  { value: 'yo', label: 'Yoruba' },
+  { value: 'ha', label: 'Hausa' },
+  { value: 'ig', label: 'Igbo' },
 ];
 
 export default function SettingsScreen() {
+  const { isLarge } = useBreakpoint();
   const business = useAppStore((s) => s.business);
   const user = useAppStore((s) => s.user);
   const language = useAppStore((s) => s.language);
   const setLanguage = useAppStore((s) => s.setLanguage);
   const resetDemo = useAppStore((s) => s.resetDemo);
   const signOut = useAppStore((s) => s.signOut);
+
+  const sheetStyle = isLarge
+    ? { maxWidth: AUTH_CARD_MAX, alignSelf: 'center' as const, width: '100%' as const }
+    : undefined;
 
   return (
     <PageCanvas>
@@ -79,17 +86,14 @@ export default function SettingsScreen() {
 
       <Enter delay={120}>
         <SectionLabel>Language</SectionLabel>
-        <Panel>
-          <ChipGroup>
-            {LANGUAGES.map((lang) => (
-              <ChoiceChip
-                key={lang.id}
-                label={lang.label}
-                selected={language === lang.id}
-                onPress={() => setLanguage(lang.id)}
-              />
-            ))}
-          </ChipGroup>
+        <Panel style={styles.panelGap}>
+          <SelectField
+            value={language}
+            options={LANGUAGE_OPTIONS}
+            onChange={(v) => setLanguage(v as LanguageCode)}
+            modalTitle="Choose language"
+            sheetStyle={sheetStyle}
+          />
         </Panel>
       </Enter>
 
@@ -107,7 +111,7 @@ export default function SettingsScreen() {
           title="Reset demo data"
           variant="outline"
           onPress={() =>
-            showAlert('Reset demo?', 'Restores Chinedu Gadgets seed data.', [
+            showAlert('Reset demo?', 'Restores seed data for your business category.', [
               { text: 'Cancel', style: 'cancel' },
               { text: 'Reset', style: 'destructive', onPress: resetDemo },
             ])
@@ -156,4 +160,5 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(75, 31, 166, 0.14)',
   },
+  panelGap: { gap: spacing.sm },
 });
