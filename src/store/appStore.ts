@@ -224,19 +224,24 @@ function captureSourceLabel(source: Order['source']): string {
 }
 
 function buildDerivedNotifications(input: {
-  products: Product[];
-  customers: Customer[];
-  orders: Order[];
-  inventoryEvents: InventoryEvent[];
-  dismissed: string[];
-  previous: AppNotification[];
+  products?: Product[] | null;
+  customers?: Customer[] | null;
+  orders?: Order[] | null;
+  inventoryEvents?: InventoryEvent[] | null;
+  dismissed?: string[] | null;
+  previous?: AppNotification[] | null;
 }): AppNotification[] {
+  const products = input.products ?? [];
+  const customers = input.customers ?? [];
+  const orders = input.orders ?? [];
+  const inventoryEvents = input.inventoryEvents ?? [];
+  const previous = input.previous ?? [];
   const now = new Date().toISOString();
-  const dismissed = new Set(input.dismissed);
-  const prevById = new Map(input.previous.map((n) => [n.id, n]));
+  const dismissed = new Set(input.dismissed ?? []);
+  const prevById = new Map(previous.map((n) => [n.id, n]));
   const built: AppNotification[] = [];
 
-  for (const p of input.products.filter((x) => x.available <= x.lowStockThreshold)) {
+  for (const p of products.filter((x) => x.available <= x.lowStockThreshold)) {
     built.push({
       id: `ns_${p.id}`,
       kind: 'inventory',
@@ -248,7 +253,7 @@ function buildDerivedNotifications(input: {
     });
   }
 
-  for (const c of input.customers.filter((x) => x.balanceOwed > 0)) {
+  for (const c of customers.filter((x) => x.balanceOwed > 0)) {
     built.push({
       id: `nb_${c.id}`,
       kind: 'payment',
@@ -260,7 +265,7 @@ function buildDerivedNotifications(input: {
     });
   }
 
-  for (const o of input.orders.filter(
+  for (const o of orders.filter(
     (x) => x.paymentStatus !== 'paid' && x.orderStatus !== 'cancelled',
   ).slice(0, 5)) {
     built.push({
@@ -275,7 +280,7 @@ function buildDerivedNotifications(input: {
   }
 
   const saleCutoff = Date.now() - 48 * 60 * 60 * 1000;
-  const recentSales = input.orders
+  const recentSales = orders
     .filter((o) => o.orderStatus !== 'cancelled' && new Date(o.createdAt).getTime() >= saleCutoff)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .slice(0, 10);
@@ -295,12 +300,12 @@ function buildDerivedNotifications(input: {
     });
   }
 
-  const unknownToday = input.orders.filter((o) => {
+  const unknownToday = orders.filter((o) => {
     if (o.orderStatus === 'cancelled' || !isToday(o.createdAt)) return false;
     const item = o.items[0];
     if (!item) return false;
     if (item.productId === 'unknown' || !item.productId) return true;
-    return !findLocalProductMatch(input.products, item.productName, item.variant);
+    return !findLocalProductMatch(products, item.productName, item.variant);
   });
   if (unknownToday.length > 0) {
     built.push({
@@ -315,10 +320,10 @@ function buildDerivedNotifications(input: {
   }
 
   const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
-  const recentRestock = input.inventoryEvents.some(
+  const recentRestock = inventoryEvents.some(
     (e) => e.type === 'restock' && new Date(e.createdAt).getTime() >= weekAgo,
   );
-  if (input.products.length > 0 && !recentRestock) {
+  if (products.length > 0 && !recentRestock) {
     built.push({
       id: 'ninv_weekly_check',
       kind: 'inventory',
@@ -438,12 +443,12 @@ function syncNotifications(
   const state = get();
   set({
     notifications: buildDerivedNotifications({
-      products: state.products,
-      customers: state.customers,
-      orders: state.orders,
-      inventoryEvents: state.inventoryEvents,
-      dismissed: state.dismissedNotificationIds,
-      previous: state.notifications,
+      products: state.products ?? [],
+      customers: state.customers ?? [],
+      orders: state.orders ?? [],
+      inventoryEvents: state.inventoryEvents ?? [],
+      dismissed: state.dismissedNotificationIds ?? [],
+      previous: state.notifications ?? [],
     }),
   });
 }
@@ -604,6 +609,16 @@ export const useAppStore = create<SessionState>()(
             starterProducts: parsed.length ? parsed : undefined,
             inventoryNotes: extras?.inventoryNotes,
           });
+          const businessId = created.business?.id?.trim() ?? '';
+          const uuidOk =
+            /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+              businessId,
+            );
+          if (!uuidOk) {
+            throw new Error(
+              'Business was created without a valid id. Please try again or contact support.',
+            );
+          }
           set({
             hasOnboarded: true,
             language,
@@ -620,11 +635,26 @@ export const useAppStore = create<SessionState>()(
             inventoryEvents: [],
             memories: [],
             conversations: [],
+            notifications: [],
           });
-          try {
-            await get().syncFromApi();
-          } catch {
-            // Local empty business is still usable offline
+
+          let lastSyncError: unknown;
+          for (let attempt = 0; attempt < 3; attempt++) {
+            try {
+              if (attempt > 0) {
+                await new Promise((r) => setTimeout(r, 400 * attempt));
+              }
+              await get().syncFromApi();
+              lastSyncError = undefined;
+              break;
+            } catch (err) {
+              lastSyncError = err;
+            }
+          }
+          if (lastSyncError) {
+            throw lastSyncError instanceof Error
+              ? lastSyncError
+              : new Error('Could not load business data after setup');
           }
           syncNotifications(set, get);
           return;
@@ -1052,13 +1082,13 @@ export const useAppStore = create<SessionState>()(
         if (!isApiEnabled()) return;
         const bundle = await apiFetchBusinessBundle();
         set({
-          products: bundle.products,
-          customers: bundle.customers,
-          orders: bundle.orders,
-          memories: bundle.memories,
-          conversations: bundle.conversations,
-          payments: bundle.payments,
-          inventoryEvents: bundle.inventoryEvents,
+          products: bundle.products ?? [],
+          customers: bundle.customers ?? [],
+          orders: bundle.orders ?? [],
+          memories: bundle.memories ?? [],
+          conversations: bundle.conversations ?? [],
+          payments: bundle.payments ?? [],
+          inventoryEvents: bundle.inventoryEvents ?? [],
         });
         syncNotifications(set, get);
       },
