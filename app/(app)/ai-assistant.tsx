@@ -60,6 +60,7 @@ type AudioRecorderHandle = {
 };
 
 const PROMPTS = [
+  'What is FreBob?',
   'How much did I sell today?',
   'How much money entered today?',
   'Who still owes me?',
@@ -346,7 +347,7 @@ export default function AiAssistantScreen() {
                     ? 'Bob is reading your FreBob data…'
                     : speaking
                       ? 'Speaking with YarnGPT…'
-                      : 'Online · your data only'}
+                      : 'Online · FreBob + your records'}
                 </Text>
               </View>
             </View>
@@ -414,7 +415,7 @@ export default function AiAssistantScreen() {
                     ? 'Recording… tap mic to send'
                     : transcribing
                       ? 'Translating to English…'
-                      : 'Ask about sales, balances, stock…'
+                      : 'Ask about FreBob, sales, balances…'
                 }
                 placeholderTextColor={colors.textSubtle}
                 style={styles.input}
@@ -673,8 +674,8 @@ function EmptyHero({
         What do you want to know?
       </Animated.Text>
       <Animated.Text entering={FadeInUp.delay(140).duration(400)} style={styles.emptyBody}>
-        Bob answers from your approved chats and FreBob sales, stock, and customer data — not the
-        open internet.
+        Ask about FreBob itself, or about your approved chats, sales, stock, and customers — Bob
+        answers for your business, not the open internet.
       </Animated.Text>
       <View style={styles.prompts}>
         {PROMPTS.map((p, i) => (
@@ -702,10 +703,12 @@ function MessageBubble({ item, index }: { item: ChatMessage; index: number }) {
       ? FadeInRight.delay(Math.min(index * 20, 120)).duration(280)
       : FadeInDown.delay(Math.min(index * 20, 120)).duration(320);
 
+  const displayText = unescapeChatDisplay(item.text);
+
   if (item.role === 'user') {
     return (
       <Animated.View entering={entering} style={[styles.bubble, styles.bubbleUser]}>
-        <Text style={styles.bubbleTextUser}>{item.text}</Text>
+        <Text style={styles.bubbleTextUser}>{displayText}</Text>
         {item.originalText ? (
           <Text style={styles.bubbleOriginal}>{item.originalText}</Text>
         ) : null}
@@ -723,7 +726,7 @@ function MessageBubble({ item, index }: { item: ChatMessage; index: number }) {
     <Animated.View entering={entering} style={styles.botRow}>
       <BobAvatar size="xs" />
       <View style={[styles.bubble, styles.bubbleBot]}>
-        <Text style={styles.bubbleText}>{item.text}</Text>
+        <Text style={styles.bubbleText}>{displayText}</Text>
         {item.evidence ? (
           <View style={styles.evidence}>
             <Ionicons name="sparkles-outline" size={12} color={colors.primary} />
@@ -733,6 +736,12 @@ function MessageBubble({ item, index }: { item: ChatMessage; index: number }) {
       </View>
     </Animated.View>
   );
+}
+
+/** Show real paragraphs when a reply still contains literal \\n from JSON. */
+function unescapeChatDisplay(text: string): string {
+  if (!text.includes('\\n') && !text.includes('\\t')) return text;
+  return text.replace(/\\n/g, '\n').replace(/\\t/g, '\t');
 }
 
 function ThinkingBubble({ label }: { label?: string }) {

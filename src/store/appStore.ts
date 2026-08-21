@@ -30,7 +30,7 @@ import type {
 const WELCOME_MSG = (): ChatMessage => ({
   id: uid('chat'),
   role: 'assistant',
-  text: 'How far? Ask me about today’s sales, who still dey owe you, or wetin dey low for stock.',
+  text: 'How far? Ask me about FreBob, today’s sales, who still dey owe you, or wetin dey low for stock.',
   language: 'pcm',
   createdAt: new Date().toISOString(),
 });
