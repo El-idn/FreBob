@@ -148,8 +148,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  heroTitle: { color: colors.white, fontWeight: '800', fontSize: 16 },
-  heroSub: { color: 'rgba(255,255,255,0.8)', marginTop: 2, fontSize: 13 },
+  heroTitle: { color: colors.white, fontWeight: '700', fontSize: 16 },
+  heroSub: { color: 'rgba(255,255,255,0.8)', marginTop: 2, fontSize: 12, fontWeight: '400' },
   rowIcon: {
     width: 36,
     height: 36,

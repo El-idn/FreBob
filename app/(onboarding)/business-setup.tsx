@@ -14,6 +14,7 @@ import { Field, SelectField } from '@/src/components/molecules';
 import { Screen } from '@/src/components/organisms/Screen';
 import { BUSINESS_CATEGORIES, CURRENCIES } from '@/src/data/constants';
 import { useBreakpoint } from '@/src/hooks/useBreakpoint';
+import { normalizeName } from '@/src/lib/normalizeName';
 import { useAppStore } from '@/src/store/appStore';
 import type { LanguageCode } from '@/src/types';
 import { AUTH_CARD_MAX, colors, radii, spacing, typography } from '@/src/theme';
@@ -47,7 +48,8 @@ export default function BusinessSetupScreen() {
     : undefined;
 
   function finish() {
-    if (name.trim().length < 2) {
+    const businessName = normalizeName(name);
+    if (businessName.length < 2) {
       setError('Business name must be at least 2 characters');
       return;
     }
@@ -62,7 +64,7 @@ export default function BusinessSetupScreen() {
     setError(undefined);
     setLoading(true);
     setPendingOnboardingDraft({
-      name: name.trim(),
+      name: businessName,
       category,
       location: address.trim() || 'Nigeria',
       phone: phone.trim() || undefined,
@@ -90,6 +92,7 @@ export default function BusinessSetupScreen() {
 
           <Field
             label="Business name"
+            autoCapitalize="words"
             labelStyle={styles.fieldLabelPurple}
             value={name}
             onChangeText={setName}

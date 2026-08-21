@@ -39,7 +39,7 @@ export default function NotificationsScreen() {
         <SurfaceHeader
           brand
           title="Alerts"
-          subtitle="Stock, payments and order alerts from your live records."
+          subtitle="Sales recorded, stock, payments and order alerts from your live records."
           right={
             items.some((n) => !n.read) ? (
               <Button
@@ -69,7 +69,7 @@ export default function NotificationsScreen() {
           description={
             filter === 'unread'
               ? 'No unread alerts. Switch to All to see recent history.'
-              : 'No notifications yet. Stock and payment alerts will appear here.'
+              : 'No notifications yet. Approved sales, stock and payment alerts will appear here.'
           }
         />
       ) : (
@@ -131,7 +131,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.secondary,
     borderColor: 'rgba(75, 31, 166, 0.18)',
   },
-  title: { fontWeight: '700', color: colors.text, marginBottom: 4 },
-  body: { ...typography.body, color: colors.textMuted, marginBottom: 4 },
-  dismiss: { color: colors.textSubtle, fontSize: 12, fontWeight: '600' },
+  title: { fontSize: 13, fontWeight: '600', color: colors.text, marginBottom: 4 },
+  body: { ...typography.caption, color: colors.textMuted, marginBottom: 4 },
+  dismiss: { color: colors.textSubtle, fontSize: 11, fontWeight: '600' },
 });

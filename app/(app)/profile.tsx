@@ -236,7 +236,7 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: 'rgba(75, 31, 166, 0.35)',
   },
-  avatarText: { color: colors.white, fontSize: 28, fontWeight: '800' },
+  avatarText: { color: colors.white, fontSize: 22, fontWeight: '700' },
   cam: {
     position: 'absolute',
     right: -4,
@@ -256,7 +256,7 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  name: { fontSize: 22, fontWeight: '800', color: colors.primary, flexShrink: 1 },
+  name: { fontSize: 18, fontWeight: '700', color: colors.primary, flexShrink: 1 },
   biz: { ...typography.caption, marginTop: 2 },
   contact: { marginTop: 6, gap: 2 },
   contactItem: { ...typography.caption, color: colors.textMuted },
@@ -281,10 +281,10 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   setupTitle: {
-    fontSize: 17,
-    fontWeight: '800',
+    fontSize: 16,
+    fontWeight: '700',
     color: colors.primary,
-    letterSpacing: -0.3,
+    letterSpacing: -0.2,
   },
   setupProgress: {
     ...typography.caption,
@@ -292,8 +292,8 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   setupPct: {
-    fontSize: 15,
-    fontWeight: '800',
+    fontSize: 14,
+    fontWeight: '700',
     color: colors.primary,
   },
   completeBadge: {
@@ -308,8 +308,8 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(47, 158, 109, 0.28)',
   },
   completeBadgeText: {
-    fontSize: 12,
-    fontWeight: '700',
+    fontSize: 11,
+    fontWeight: '600',
     color: colors.success,
   },
   progressTrack: {
@@ -354,8 +354,8 @@ const styles = StyleSheet.create({
   },
   setupBody: { flex: 1, minWidth: 0, gap: 2 },
   setupItemTitle: {
-    fontSize: 15,
-    fontWeight: '700',
+    fontSize: 13,
+    fontWeight: '600',
     color: colors.text,
   },
   setupItemTitleDone: {
@@ -384,8 +384,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.secondary,
   },
   continueBtnText: {
-    fontSize: 14,
-    fontWeight: '800',
+    fontSize: 13,
+    fontWeight: '600',
     color: colors.primary,
   },
   setupFooter: {

@@ -100,7 +100,7 @@ export function AuthForm({ mode }: { mode: Mode }) {
         ? await signUpWithEmail({
             email: email.trim(),
             password,
-            name: name.trim(),
+            name,
           })
         : await signInWithEmail({ email: email.trim(), password });
 
@@ -235,6 +235,7 @@ export function AuthForm({ mode }: { mode: Mode }) {
           {isSignup ? (
             <Field
               label="Your name"
+              autoCapitalize="words"
               value={name}
               onChangeText={setName}
               placeholder="e.g. Amaka Okoye"

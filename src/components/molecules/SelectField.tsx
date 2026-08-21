@@ -139,7 +139,7 @@ const styles = StyleSheet.create({
   },
   sheetTitle: {
     fontSize: 16,
-    fontWeight: '800',
+    fontWeight: '700',
     color: colors.text,
     paddingHorizontal: spacing.lg,
     marginBottom: spacing.sm,

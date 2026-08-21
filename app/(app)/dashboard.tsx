@@ -1,8 +1,8 @@
-import { router } from 'expo-router';
-import { useEffect, useMemo } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import Animated, { FadeIn, FadeInDown, FadeInUp } from 'react-native-reanimated';
+import Animated, { Easing, FadeIn, FadeInDown, FadeInUp } from 'react-native-reanimated';
 import { BobAvatar } from '@/src/components/organisms/BobAvatar';
 import { Wordmark } from '@/src/components/organisms/Wordmark';
 import { SectionLabel, StatusBadge } from '@/src/components/atoms';
@@ -19,6 +19,9 @@ import { isApiEnabled } from '@/src/lib/api';
 import { formatNaira, isToday } from '@/src/lib/money';
 import { useAppStore } from '@/src/store/appStore';
 import { colors, radii, spacing, typography } from '@/src/theme';
+
+/** Soft settle — gentle start and finish. */
+const softEase = Easing.inOut(Easing.cubic);
 
 function greeting() {
   const h = new Date().getHours();
@@ -37,13 +40,14 @@ export default function DashboardScreen() {
   const notifications = useAppStore((s) => s.notifications);
   const syncFromApi = useAppStore((s) => s.syncFromApi);
 
-  useEffect(() => {
-    if (isApiEnabled()) {
+  useFocusEffect(
+    useCallback(() => {
+      if (!isApiEnabled()) return;
       void syncFromApi().catch(() => {
-        /* keep local seed if API unreachable */
+        /* keep local data if API unreachable */
       });
-    }
-  }, [syncFromApi]);
+    }, [syncFromApi]),
+  );
 
   const metrics = useMemo(() => {
     const todays = orders.filter((o) => isToday(o.createdAt) && o.orderStatus !== 'cancelled');
@@ -71,7 +75,7 @@ export default function DashboardScreen() {
 
   return (
     <PageCanvas>
-      <Animated.View entering={FadeIn.duration(420)} style={styles.topBar}>
+      <Animated.View entering={FadeIn.duration(560).easing(softEase)} style={styles.topBar}>
         <View style={styles.brandRow}>
           <BobAvatar size="xs" />
           <Wordmark size={isLarge ? 22 : 18} />
@@ -94,7 +98,7 @@ export default function DashboardScreen() {
         </View>
       </Animated.View>
 
-      <Animated.View entering={FadeInDown.delay(60).duration(420)} style={styles.welcome}>
+      <Animated.View entering={FadeInDown.delay(80).duration(560).easing(softEase)} style={styles.welcome}>
         <Text style={styles.dateLine}>{today}</Text>
         <Text
           style={[styles.hello, isLarge && styles.helloLarge]}
@@ -107,7 +111,7 @@ export default function DashboardScreen() {
         </Text>
       </Animated.View>
 
-      <Animated.View entering={FadeInUp.delay(120).duration(480)}>
+      <Animated.View entering={FadeInUp.delay(140).duration(620).easing(softEase)}>
         <GradientMetricHero
           eyebrow="Today's sales"
           value={formatNaira(metrics.sales)}
@@ -139,7 +143,7 @@ export default function DashboardScreen() {
         </GradientMetricHero>
       </Animated.View>
 
-      <Animated.View entering={FadeInUp.delay(180).duration(420)}>
+      <Animated.View entering={FadeInUp.delay(200).duration(560).easing(softEase)}>
         <KpiPillRow>
           <KpiPill
             label="Received"
@@ -162,34 +166,30 @@ export default function DashboardScreen() {
         </KpiPillRow>
       </Animated.View>
 
-      <Animated.View entering={FadeInUp.delay(220).duration(420)}>
+      <Animated.View entering={FadeInUp.delay(260).duration(560).easing(softEase)}>
         <SectionLabel>Shortcuts</SectionLabel>
-        <View style={[styles.actions, isLarge && styles.actionsLarge]}>
-          <Shortcut
-            icon="add-circle-outline"
-            label="Add record"
-            onPress={() => router.push('/(app)/add-record')}
-            primary
-          />
-          <Shortcut
-            icon="scan-outline"
-            label="Scanner"
-            onPress={() => router.push('/(app)/scanner')}
-          />
-          <Shortcut
-            icon="people-outline"
-            label="Customers"
-            onPress={() => router.push('/(app)/customers')}
-          />
-          <Shortcut
-            icon="cube-outline"
-            label="Inventory"
-            onPress={() => router.push('/(app)/inventory')}
-          />
-        </View>
+        <Panel style={isLarge ? { ...styles.actionsPanel, ...styles.actionsLarge } : styles.actionsPanel}>
+          <View style={styles.actions}>
+            <Shortcut
+              icon="scan-outline"
+              label="Scanner"
+              onPress={() => router.push('/(app)/scanner')}
+            />
+            <Shortcut
+              icon="people-outline"
+              label="Customers"
+              onPress={() => router.push('/(app)/customers')}
+            />
+            <Shortcut
+              icon="cube-outline"
+              label="Inventory"
+              onPress={() => router.push('/(app)/inventory')}
+            />
+          </View>
+        </Panel>
       </Animated.View>
 
-      <Animated.View entering={FadeInUp.delay(260).duration(420)}>
+      <Animated.View entering={FadeInUp.delay(320).duration(560).easing(softEase)}>
         <SectionLabel
           right={
             <Pressable onPress={() => router.push('/(app)/inventory')}>
@@ -220,6 +220,18 @@ export default function DashboardScreen() {
                     {p.available} left · reorder at {p.lowStockThreshold}
                   </Text>
                 </View>
+                <Pressable
+                  style={styles.stockCta}
+                  onPress={() =>
+                    router.push({
+                      pathname: '/(app)/inventory',
+                      params: { productId: p.id },
+                    })
+                  }
+                  accessibilityRole="button"
+                  accessibilityLabel={`Update stock for ${p.name}`}>
+                  <Text style={styles.stockCtaText}>Update</Text>
+                </Pressable>
                 <StatusBadge tone={p.available === 0 ? 'danger' : 'warning'}>
                   {p.available === 0 ? 'Out' : 'Low'}
                 </StatusBadge>
@@ -229,7 +241,7 @@ export default function DashboardScreen() {
         </Panel>
       </Animated.View>
 
-      <Animated.View entering={FadeInUp.delay(300).duration(420)}>
+      <Animated.View entering={FadeInUp.delay(380).duration(560).easing(softEase)}>
         <SectionLabel
           right={
             <Pressable onPress={() => router.push('/(app)/orders')}>
@@ -280,25 +292,21 @@ function Shortcut({
   icon,
   label,
   onPress,
-  primary,
 }: {
   icon: keyof typeof Ionicons.glyphMap;
   label: string;
   onPress: () => void;
-  primary?: boolean;
 }) {
   return (
     <Pressable
       onPress={onPress}
-      style={({ pressed }) => [
-        styles.shortcut,
-        primary && styles.shortcutPrimary,
-        pressed && styles.shortcutPressed,
-      ]}>
-      <View style={[styles.shortcutIcon, primary && styles.shortcutIconPrimary]}>
-        <Ionicons name={icon} size={18} color={primary ? colors.white : colors.primary} />
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={({ pressed }) => [styles.shortcut, pressed && styles.shortcutPressed]}>
+      <View style={styles.shortcutIcon}>
+        <Ionicons name={icon} size={18} color={colors.primary} />
       </View>
-      <Text style={[styles.shortcutLabel, primary && styles.shortcutLabelPrimary]} numberOfLines={1}>
+      <Text style={styles.shortcutLabel} numberOfLines={1}>
         {label}
       </Text>
     </Pressable>
@@ -343,7 +351,7 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: colors.white,
   },
-  badgeText: { color: colors.white, fontSize: 9, fontWeight: '800' },
+  badgeText: { color: colors.white, fontSize: 9, fontWeight: '700' },
   avatar: {
     width: 40,
     height: 40,
@@ -359,20 +367,20 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 3 },
     elevation: 4,
   },
-  avatarText: { color: colors.white, fontWeight: '800' },
+  avatarText: { color: colors.white, fontWeight: '700', fontSize: 14 },
   welcome: { gap: 4, marginBottom: 4 },
   dateLine: {
     ...typography.eyebrow,
     opacity: 0.55,
   },
   hello: {
-    fontSize: 28,
-    fontWeight: '800',
+    fontSize: 18,
+    fontWeight: '700',
     color: colors.text,
-    letterSpacing: -0.7,
-    lineHeight: 34,
+    letterSpacing: -0.3,
+    lineHeight: 24,
   },
-  helloLarge: { fontSize: 34, lineHeight: 40 },
+  helloLarge: { fontSize: 20, lineHeight: 26 },
   biz: {
     ...typography.caption,
     color: colors.textMuted,
@@ -387,9 +395,9 @@ const styles = StyleSheet.create({
   },
   heroHint: {
     color: 'rgba(255,255,255,0.88)',
-    fontSize: 14,
-    lineHeight: 20,
-    fontWeight: '500',
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: '400',
   },
   heroActions: { flexDirection: 'row', gap: 10 },
   heroPrimary: {
@@ -403,7 +411,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     paddingHorizontal: 14,
   },
-  heroPrimaryText: { color: colors.primary, fontWeight: '800', fontSize: 14 },
+  heroPrimaryText: { color: colors.primary, fontWeight: '600', fontSize: 13 },
   heroSecondary: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -415,52 +423,35 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.45)',
     backgroundColor: 'rgba(255,255,255,0.1)',
   },
-  heroSecondaryText: { color: colors.white, fontWeight: '700', fontSize: 14 },
-  actions: { flexDirection: 'row', gap: 10 },
+  heroSecondaryText: { color: colors.white, fontWeight: '600', fontSize: 13 },
+  actionsPanel: { paddingVertical: spacing.sm, paddingHorizontal: spacing.xs },
+  actions: { flexDirection: 'row', gap: 4 },
   actionsLarge: { maxWidth: 640 },
   shortcut: {
     flex: 1,
     alignItems: 'center',
-    gap: 8,
-    backgroundColor: colors.surface,
-    borderRadius: radii.lg,
-    borderWidth: 1.5,
-    borderColor: 'rgba(75, 31, 166, 0.16)',
-    paddingVertical: 14,
-    paddingHorizontal: 8,
-    shadowColor: colors.primary,
-    shadowOpacity: 0.08,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 2,
+    gap: 6,
+    paddingVertical: 10,
+    paddingHorizontal: 4,
   },
-  shortcutPrimary: {
-    borderColor: 'rgba(75, 31, 166, 0.35)',
-    backgroundColor: colors.secondary,
-  },
-  shortcutPressed: { opacity: 0.88 },
+  shortcutPressed: { opacity: 0.72 },
   shortcutIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
+    width: 40,
+    height: 40,
+    borderRadius: 14,
     backgroundColor: colors.secondary,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
     borderColor: 'rgba(75, 31, 166, 0.14)',
   },
-  shortcutIconPrimary: {
-    backgroundColor: colors.primary,
-    borderColor: 'transparent',
-  },
   shortcutLabel: {
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '600',
     color: colors.text,
     textAlign: 'center',
   },
-  shortcutLabelPrimary: { color: colors.primary },
-  link: { color: colors.accent, fontWeight: '700', fontSize: 13 },
+  link: { color: colors.accent, fontWeight: '600', fontSize: 12 },
   emptyRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -489,6 +480,19 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     paddingRight: spacing.sm,
+  },
+  stockCta: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radii.sm,
+    backgroundColor: colors.secondary,
+    borderWidth: 1,
+    borderColor: 'rgba(75, 31, 166, 0.2)',
+  },
+  stockCtaText: {
+    color: colors.primary,
+    fontWeight: '600',
+    fontSize: 12,
   },
   rowLast: { borderBottomWidth: 0 },
   rowTitle: { ...typography.label, color: colors.text },

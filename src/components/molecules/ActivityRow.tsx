@@ -69,7 +69,7 @@ const styles = StyleSheet.create({
     minWidth: 0,
     paddingRight: spacing.sm,
   },
-  activityTitle: { fontSize: 14, color: colors.text, fontWeight: '600' },
+  activityTitle: { fontSize: 13, color: colors.text, fontWeight: '600' },
   activityTime: { ...typography.caption, marginTop: 2 },
   activityMeta: {
     alignItems: 'flex-end',
@@ -77,5 +77,5 @@ const styles = StyleSheet.create({
     flexShrink: 0,
     maxWidth: '38%',
   },
-  activityAmount: { fontSize: 14, fontWeight: '700', color: colors.text },
+  activityAmount: { fontSize: 13, fontWeight: '700', color: colors.text },
 });

@@ -1,52 +1,53 @@
 import { TextStyle } from 'react-native';
 import { colors } from './colors';
 
+/** Compact hierarchy: bold figures, medium labels, denser body. */
 export const typography = {
   hero: {
-    fontSize: 32,
-    fontWeight: '700',
-    color: colors.primary,
-    lineHeight: 40,
-    letterSpacing: -0.64,
-  } satisfies TextStyle,
-  title: {
     fontSize: 26,
     fontWeight: '700',
     color: colors.primary,
-    lineHeight: 34,
-    letterSpacing: -0.5,
+    lineHeight: 32,
+    letterSpacing: -0.4,
+  } satisfies TextStyle,
+  title: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: colors.primary,
+    lineHeight: 24,
+    letterSpacing: -0.3,
   } satisfies TextStyle,
   subtitle: {
-    fontSize: 18,
+    fontSize: 16,
     fontWeight: '600',
     color: colors.text,
-    lineHeight: 26,
+    lineHeight: 22,
     letterSpacing: -0.2,
   } satisfies TextStyle,
   eyebrow: {
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '700',
     color: colors.primary,
-    letterSpacing: 1.8,
+    letterSpacing: 1.6,
     textTransform: 'uppercase',
     opacity: 0.6,
   } satisfies TextStyle,
   body: {
-    fontSize: 16,
-    fontWeight: '400',
-    color: colors.text,
-    lineHeight: 24,
-  } satisfies TextStyle,
-  caption: {
     fontSize: 13,
     fontWeight: '400',
-    color: colors.textMuted,
+    color: colors.text,
     lineHeight: 18,
   } satisfies TextStyle,
+  caption: {
+    fontSize: 11,
+    fontWeight: '400',
+    color: colors.textMuted,
+    lineHeight: 15,
+  } satisfies TextStyle,
   label: {
-    fontSize: 14,
+    fontSize: 12,
     fontWeight: '600',
     color: colors.text,
-    lineHeight: 20,
+    lineHeight: 16,
   } satisfies TextStyle,
 } as const;

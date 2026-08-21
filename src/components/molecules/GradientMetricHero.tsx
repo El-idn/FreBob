@@ -93,19 +93,20 @@ const styles = StyleSheet.create({
   eyebrow: {
     color: 'rgba(255,255,255,0.75)',
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '600',
     letterSpacing: 0.6,
     textTransform: 'uppercase',
   },
   value: {
     color: colors.white,
-    fontSize: 32,
-    fontWeight: '800',
-    letterSpacing: -0.8,
+    fontSize: 26,
+    fontWeight: '700',
+    letterSpacing: -0.4,
   },
   meta: {
     color: 'rgba(255,255,255,0.7)',
-    fontSize: 13,
+    fontSize: 12,
+    fontWeight: '400',
     marginTop: 2,
   },
   pillRow: { flexDirection: 'row', gap: 10, marginTop: 4 },
@@ -130,13 +131,13 @@ const styles = StyleSheet.create({
   pillLabel: {
     color: 'rgba(255,255,255,0.75)',
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   pillLabelDark: { color: colors.accentDark },
   pillValue: {
     color: colors.white,
-    fontSize: 16,
-    fontWeight: '800',
+    fontSize: 14,
+    fontWeight: '700',
   },
   pillValueDark: { color: colors.accentDark },
 });

@@ -4,9 +4,11 @@ import type {
   CaptureSource,
   Customer,
   ExtractedFields,
+  InventoryEvent,
   LanguageCode,
   MemoryNote,
   Order,
+  Payment,
   PendingExtraction,
   Product,
   User,
@@ -80,33 +82,47 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   if (!base) throw new ApiError('API URL not configured', 0);
 
   const auth = await authHeaders();
-  const res = await fetch(`${base}${path}`, {
-    ...init,
-    headers: {
-      Accept: 'application/json',
-      'Content-Type': 'application/json',
-      ...auth,
-      ...(init?.headers ?? {}),
-    },
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20_000);
 
-  const text = await res.text();
-  let body: unknown = null;
   try {
-    body = text ? JSON.parse(text) : null;
-  } catch {
-    body = { error: text };
-  }
+    const res = await fetch(`${base}${path}`, {
+      ...init,
+      signal: controller.signal,
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        ...auth,
+        ...(init?.headers ?? {}),
+      },
+    });
 
-  if (!res.ok) {
-    const err =
-      body && typeof body === 'object' && 'error' in body
-        ? String((body as { error: unknown }).error)
-        : `HTTP ${res.status}`;
-    throw new ApiError(err, res.status);
-  }
+    const text = await res.text();
+    let body: unknown = null;
+    try {
+      body = text ? JSON.parse(text) : null;
+    } catch {
+      body = { error: text };
+    }
 
-  return body as T;
+    if (!res.ok) {
+      const err =
+        body && typeof body === 'object' && 'error' in body
+          ? String((body as { error: unknown }).error)
+          : `HTTP ${res.status}`;
+      throw new ApiError(err, res.status);
+    }
+
+    return body as T;
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new ApiError('API timed out', 0);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export async function apiHealth(): Promise<{ ok: boolean; store?: string }> {
@@ -259,14 +275,40 @@ export async function apiExtract(input: {
   };
 }
 
+type ApiOrder = Order & { businessId?: string; items: Order['items'] };
+
+function mapApiOrder(o: ApiOrder): Order {
+  return {
+    id: o.id,
+    customerId: o.customerId,
+    customerName: o.customerName,
+    items: (o.items ?? []).map((i) => ({
+      productId: i.productId ?? 'unknown',
+      productName: i.productName,
+      variant: i.variant,
+      quantity: Number(i.quantity),
+      unitPrice: Number(i.unitPrice),
+      lineTotal: Number(i.lineTotal),
+    })),
+    total: Number(o.total),
+    amountPaid: Number(o.amountPaid),
+    balance: Number(o.balance),
+    paymentStatus: o.paymentStatus,
+    orderStatus: o.orderStatus,
+    source: o.source,
+    createdAt: o.createdAt,
+    notes: o.notes,
+  };
+}
+
 export async function apiApprove(input: {
   extractionId: string;
   fields: ExtractedFields;
   sourceText?: string;
   sourceLabel?: string;
-}): Promise<{ orderId: string }> {
+}): Promise<{ orderId: string; order: Order }> {
   const businessId = resolveBusinessId();
-  const data = await apiFetch<{ ok: boolean; orderId: string }>(
+  const data = await apiFetch<{ ok: boolean; orderId: string; order: ApiOrder }>(
     `/extractions/${input.extractionId}/approve`,
     {
       method: 'POST',
@@ -278,7 +320,7 @@ export async function apiApprove(input: {
       }),
     },
   );
-  return { orderId: data.orderId };
+  return { orderId: data.orderId, order: mapApiOrder(data.order) };
 }
 
 export async function apiReject(extractionId: string): Promise<void> {
@@ -290,7 +332,6 @@ export async function apiReject(extractionId: string): Promise<void> {
 
 type ApiProduct = Product & { businessId?: string };
 type ApiCustomer = Customer & { businessId?: string };
-type ApiOrder = Order & { businessId?: string; items: Order['items'] };
 type ApiMemory = {
   id: string;
   kind: string;
@@ -307,26 +348,41 @@ export async function apiFetchBusinessBundle(): Promise<{
   orders: Order[];
   memories: MemoryNote[];
   conversations: ApprovedConversation[];
+  payments: Payment[];
+  inventoryEvents: InventoryEvent[];
 }> {
   const bid = resolveBusinessId();
-  const [productsRes, customersRes, ordersRes, memoriesRes, conversationsRes] =
-    await Promise.all([
-      apiFetch<{ products: ApiProduct[] }>(`/businesses/${bid}/products`),
-      apiFetch<{ customers: ApiCustomer[] }>(`/businesses/${bid}/customers`),
-      apiFetch<{ orders: ApiOrder[] }>(`/businesses/${bid}/orders`),
-      apiFetch<{ memories: ApiMemory[] }>(`/businesses/${bid}/memories`),
-      apiFetch<{
-        conversations: Array<{
-          id: string;
-          sourceLabel: string;
-          sourceText: string;
-          createdAt: string;
-        }>;
-      }>(`/businesses/${bid}/conversations`).catch(() => ({ conversations: [] })),
-    ]);
+  const data = await apiFetch<{
+    products: ApiProduct[];
+    customers: ApiCustomer[];
+    orders: ApiOrder[];
+    memories: ApiMemory[];
+    conversations: Array<{
+      id: string;
+      sourceLabel: string;
+      sourceText: string;
+      createdAt: string;
+    }>;
+    payments: Array<{
+      id: string;
+      orderId: string;
+      amount: number;
+      method: Payment['method'];
+      createdAt: string;
+    }>;
+    inventoryEvents: Array<{
+      id: string;
+      productId?: string;
+      productName: string;
+      eventType: InventoryEvent['type'];
+      quantity: number;
+      orderId?: string;
+      createdAt: string;
+    }>;
+  }>(`/businesses/${bid}/bundle`);
 
   return {
-    products: (productsRes.products ?? []).map((p) => ({
+    products: (data.products ?? []).map((p) => ({
       id: p.id,
       name: p.name,
       variant: p.variant,
@@ -335,34 +391,14 @@ export async function apiFetchBusinessBundle(): Promise<{
       reserved: Number(p.reserved),
       lowStockThreshold: Number(p.lowStockThreshold),
     })),
-    customers: (customersRes.customers ?? []).map((c) => ({
+    customers: (data.customers ?? []).map((c) => ({
       id: c.id,
       name: c.name,
       phone: c.phone,
       balanceOwed: Number(c.balanceOwed),
     })),
-    orders: (ordersRes.orders ?? []).map((o) => ({
-      id: o.id,
-      customerId: o.customerId,
-      customerName: o.customerName,
-      items: (o.items ?? []).map((i) => ({
-        productId: i.productId ?? 'unknown',
-        productName: i.productName,
-        variant: i.variant,
-        quantity: Number(i.quantity),
-        unitPrice: Number(i.unitPrice),
-        lineTotal: Number(i.lineTotal),
-      })),
-      total: Number(o.total),
-      amountPaid: Number(o.amountPaid),
-      balance: Number(o.balance),
-      paymentStatus: o.paymentStatus,
-      orderStatus: o.orderStatus,
-      source: o.source,
-      createdAt: o.createdAt,
-      notes: o.notes,
-    })),
-    memories: (memoriesRes.memories ?? []).map((m) => ({
+    orders: (data.orders ?? []).map(mapApiOrder),
+    memories: (data.memories ?? []).map((m) => ({
       id: m.id,
       title: m.title ?? m.kind,
       body: m.content,
@@ -371,11 +407,27 @@ export async function apiFetchBusinessBundle(): Promise<{
       createdAt: m.createdAt,
       orderId: m.orderId,
     })),
-    conversations: (conversationsRes.conversations ?? []).map((c) => ({
+    conversations: (data.conversations ?? []).map((c) => ({
       id: c.id,
       sourceLabel: c.sourceLabel,
       sourceText: c.sourceText,
       createdAt: c.createdAt,
+    })),
+    payments: (data.payments ?? []).map((p) => ({
+      id: p.id,
+      orderId: p.orderId,
+      amount: Number(p.amount),
+      method: p.method,
+      createdAt: p.createdAt,
+    })),
+    inventoryEvents: (data.inventoryEvents ?? []).map((e) => ({
+      id: e.id,
+      productId: e.productId ?? 'unknown',
+      productName: e.productName,
+      type: e.eventType,
+      quantity: Number(e.quantity),
+      orderId: e.orderId,
+      createdAt: e.createdAt,
     })),
   };
 }
@@ -431,6 +483,24 @@ export async function apiAddProduct(input: {
   }>(`/businesses/${bid}/products`, {
     method: 'POST',
     body: JSON.stringify(input),
+  });
+}
+
+export async function apiUpdateProductStock(productId: string, available: number) {
+  const bid = resolveBusinessId();
+  return apiFetch<{
+    product: {
+      id: string;
+      name: string;
+      variant?: string;
+      unitPrice: number;
+      available: number;
+      reserved: number;
+      lowStockThreshold: number;
+    };
+  }>(`/businesses/${bid}/products/${productId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ available }),
   });
 }
 

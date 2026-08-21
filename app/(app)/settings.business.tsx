@@ -6,6 +6,7 @@ import { PageCanvas } from '@/src/components/organisms';
 import { Button } from '@/src/components/atoms/Button';
 import { BUSINESS_CATEGORIES, CURRENCIES, LANGUAGES } from '@/src/data/constants';
 import { showAlert } from '@/src/lib/alert';
+import { normalizeName } from '@/src/lib/normalizeName';
 import { useAppStore } from '@/src/store/appStore';
 import type { LanguageCode } from '@/src/types';
 import { useBreakpoint } from '@/src/hooks/useBreakpoint';
@@ -41,7 +42,7 @@ export default function BusinessSettingsScreen() {
     try {
       await updateBusiness(
         {
-          name: name.trim() || business?.name,
+          name: normalizeName(name) || business?.name,
           category,
           location,
           phone: phone.trim() || undefined,
@@ -74,7 +75,12 @@ export default function BusinessSettingsScreen() {
         <Enter delay={40} style={isLarge ? styles.half : undefined}>
           <SectionLabel>Business info</SectionLabel>
           <Panel style={styles.panelGap}>
-            <Field label="Business name" value={name} onChangeText={setName} />
+            <Field
+              label="Business name"
+              autoCapitalize="words"
+              value={name}
+              onChangeText={setName}
+            />
             <SelectField
               label="Category"
               value={category}

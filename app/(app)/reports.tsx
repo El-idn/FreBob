@@ -1,11 +1,14 @@
-import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Enter, EnterFade, SectionLabel } from '@/src/components/atoms';
 import { DashEmptyState, KpiPill, KpiPillRow, ListRow, Panel, PeriodTabs, SurfaceHeader } from '@/src/components/molecules';
 import { PageCanvas } from '@/src/components/organisms';
 import { Button } from '@/src/components/atoms/Button';
-import { formatNaira, isToday } from '@/src/lib/money';
+import { isApiEnabled } from '@/src/lib/api';
+import { exportReportsCsv } from '@/src/lib/exportReportsCsv';
+import { formatNaira } from '@/src/lib/money';
+import { filterOrdersByPeriod, type ReportPeriod } from '@/src/lib/reportPeriod';
 import { useAppStore } from '@/src/store/appStore';
 import { showAlert } from '@/src/lib/alert';
 import { colors, radii, spacing, typography } from '@/src/theme';
@@ -19,7 +22,7 @@ type Tab =
   | 'customers'
   | 'ai';
 
-type Period = 'today' | 'week' | 'month';
+type Period = ReportPeriod;
 
 const TABS: { value: Tab; label: string }[] = [
   { value: 'overview', label: 'Overview' },
@@ -32,22 +35,27 @@ const TABS: { value: Tab; label: string }[] = [
 ];
 
 export default function ReportsScreen() {
+  const business = useAppStore((s) => s.business);
   const orders = useAppStore((s) => s.orders);
   const customers = useAppStore((s) => s.customers);
   const products = useAppStore((s) => s.products);
   const payments = useAppStore((s) => s.payments);
+  const syncFromApi = useAppStore((s) => s.syncFromApi);
   const [tab, setTab] = useState<Tab>('overview');
   const [period, setPeriod] = useState<Period>('week');
+  const [exporting, setExporting] = useState(false);
 
-  const scoped = useMemo(() => {
-    return orders.filter((o) => {
-      if (o.orderStatus === 'cancelled') return false;
-      const t = new Date(o.createdAt).getTime();
-      if (period === 'today') return isToday(o.createdAt);
-      if (period === 'week') return t >= Date.now() - 7 * 86_400_000;
-      return t >= Date.now() - 30 * 86_400_000;
-    });
-  }, [orders, period]);
+  useFocusEffect(
+    useCallback(() => {
+      if (!isApiEnabled()) return;
+      void syncFromApi().catch(() => {});
+    }, [syncFromApi]),
+  );
+
+  const scoped = useMemo(
+    () => filterOrdersByPeriod(orders, period),
+    [orders, period],
+  );
 
   const sales = scoped.reduce((s, o) => s + o.total, 0);
   const received = scoped.reduce((s, o) => s + o.amountPaid, 0);
@@ -63,6 +71,35 @@ export default function ReportsScreen() {
   const lowStock = products.filter((p) => p.available <= p.lowStockThreshold);
   const owedCustomers = customers.filter((c) => c.balanceOwed > 0);
 
+  async function onExport() {
+    if (!hasData) {
+      showAlert('Nothing to export', 'Add orders or payments first, then export again.');
+      return;
+    }
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const { filename } = await exportReportsCsv({
+        businessName: business?.name,
+        period,
+        orders,
+        payments,
+        customers,
+        products,
+      });
+      if (typeof document !== 'undefined') {
+        showAlert('Export ready', `Downloaded ${filename}.`);
+      }
+    } catch (err) {
+      showAlert(
+        'Export failed',
+        err instanceof Error ? err.message : 'Could not export this report.',
+      );
+    } finally {
+      setExporting(false);
+    }
+  }
+
   return (
     <PageCanvas>
       <EnterFade>
@@ -72,10 +109,11 @@ export default function ReportsScreen() {
           subtitle="Understand your sales, payments, orders, customers and stock"
           right={
             <Button
-              title="Export"
+              title={exporting ? 'Exporting…' : 'Export'}
               variant="outline"
               size="md"
-              onPress={() => showAlert('Export', 'Export coming in a later batch.')}
+              disabled={exporting}
+              onPress={() => void onExport()}
             />
           }
         />
@@ -164,6 +202,7 @@ export default function ReportsScreen() {
                     key={p.id}
                     title={formatNaira(p.amount)}
                     subtitle={`${p.method} · ${new Date(p.createdAt).toLocaleString()}`}
+                    left={<RowBullet />}
                     last={i === Math.min(payments.length, 8) - 1}
                   />
                 ))}
@@ -179,11 +218,15 @@ export default function ReportsScreen() {
               />
             ) : (
               <Panel padded={false}>
+                <View style={styles.panelHead}>
+                  <SectionLabel>Recent orders</SectionLabel>
+                </View>
                 {scoped.slice(0, 8).map((o, i) => (
                   <ListRow
                     key={o.id}
                     title={o.customerName}
                     subtitle={`${o.orderStatus} · ${formatNaira(o.total)}`}
+                    left={<RowBullet />}
                     onPress={() =>
                       router.push({ pathname: '/(app)/order/[id]', params: { id: o.id } })
                     }
@@ -196,7 +239,8 @@ export default function ReportsScreen() {
           {tab === 'inventory' && (
             <Panel padded={false}>
               <View style={styles.panelHead}>
-                <Text style={typography.body}>
+                <SectionLabel>Inventory</SectionLabel>
+                <Text style={styles.panelHeadHint}>
                   {products.length} products · {lowStock.length} need restock.
                 </Text>
               </View>
@@ -208,6 +252,7 @@ export default function ReportsScreen() {
                     key={p.id}
                     title={p.name}
                     subtitle={`${p.available} left`}
+                    left={<RowBullet />}
                     last={i === lowStock.length - 1}
                   />
                 ))
@@ -224,10 +269,14 @@ export default function ReportsScreen() {
               />
             ) : (
               <Panel padded={false}>
+                <View style={styles.panelHead}>
+                  <SectionLabel>Outstanding balances</SectionLabel>
+                </View>
                 {owedCustomers.map((c, i) => (
                   <ListRow
                     key={c.id}
                     title={c.name}
+                    left={<RowBullet />}
                     right={
                       <Text style={[typography.label, { color: colors.accentDark }]}>
                         {formatNaira(c.balanceOwed)}
@@ -241,7 +290,9 @@ export default function ReportsScreen() {
 
           {tab === 'ai' && (
             <Panel>
-              <SectionLabel>AI insights</SectionLabel>
+              <View style={styles.panelHeadInPad}>
+                <SectionLabel>AI insights</SectionLabel>
+              </View>
               <Text style={typography.body}>
                 Best seller this period: {top[0]?.[0] ?? '—'}. Outstanding customer balances total{' '}
                 {formatNaira(outstanding)}.
@@ -259,6 +310,14 @@ export default function ReportsScreen() {
         </>
       )}
     </PageCanvas>
+  );
+}
+
+function RowBullet() {
+  return (
+    <View style={styles.bullet}>
+      <View style={styles.bulletDot} />
+    </View>
   );
 }
 
@@ -290,7 +349,9 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
     paddingHorizontal: spacing.sm,
   },
-  panelHead: { paddingHorizontal: spacing.md, paddingTop: spacing.md },
+  panelHead: { paddingHorizontal: spacing.md, paddingTop: spacing.md, gap: 4 },
+  panelHeadInPad: { marginBottom: 4 },
+  panelHeadHint: { ...typography.caption, color: colors.textMuted },
   rank: {
     width: 28,
     height: 28,
@@ -299,9 +360,26 @@ const styles = StyleSheet.create({
     lineHeight: 28,
     backgroundColor: colors.secondary,
     color: colors.primary,
-    fontWeight: '800',
+    fontWeight: '700',
+    fontSize: 12,
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: 'rgba(75, 31, 166, 0.14)',
+  },
+  bullet: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: colors.secondary,
+    borderWidth: 1,
+    borderColor: 'rgba(75, 31, 166, 0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bulletDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: colors.primary,
   },
 });

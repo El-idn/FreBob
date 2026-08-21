@@ -1,4 +1,5 @@
 import * as Linking from 'expo-linking';
+import { normalizeName } from '@/src/lib/normalizeName';
 import { getSupabase, isSupabaseAuthEnabled } from '@/src/lib/supabase';
 
 export { isSupabaseAuthEnabled };
@@ -15,10 +16,11 @@ function displayNameFromUser(user: {
   user_metadata?: Record<string, unknown>;
 }): string {
   const meta = user.user_metadata ?? {};
-  const name = typeof meta.name === 'string' ? meta.name.trim() : '';
+  const name = typeof meta.name === 'string' ? normalizeName(meta.name) : '';
   if (name) return name;
   const email = user.email ?? '';
-  return email.split('@')[0] || 'FreBob user';
+  const fromEmail = normalizeName(email.split('@')[0] ?? '');
+  return fromEmail || 'FreBob user';
 }
 
 export async function getAccessToken(): Promise<string | null> {
@@ -54,7 +56,7 @@ export async function signUpWithEmail(input: {
     email: input.email.trim(),
     password: input.password,
     options: {
-      data: { name: input.name.trim() },
+      data: { name: normalizeName(input.name) },
     },
   });
   if (error) throw new Error(error.message);
@@ -103,7 +105,7 @@ export async function signOutRemote(): Promise<void> {
 }
 
 function passwordResetRedirectTo(): string {
-  // Web tunnel / localhost: use current origin so Supabase returns here
+  // Web (localhost or hosted): use current origin so Supabase returns here
   if (typeof window !== 'undefined' && window.location?.origin) {
     return `${window.location.origin}/reset-password`;
   }

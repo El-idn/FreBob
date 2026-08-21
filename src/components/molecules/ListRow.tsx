@@ -59,6 +59,6 @@ const styles = StyleSheet.create({
     borderBottomColor: 'rgba(75, 31, 166, 0.12)',
   },
   listRowLast: { borderBottomWidth: 0 },
-  listRowTitle: { fontSize: 15, fontWeight: '700', color: colors.text },
+  listRowTitle: { fontSize: 14, fontWeight: '600', color: colors.text },
   listRowSub: { ...typography.caption, marginTop: 2, color: colors.textMuted },
 });

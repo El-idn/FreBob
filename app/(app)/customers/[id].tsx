@@ -114,10 +114,10 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(75, 31, 166, 0.22)',
     marginTop: 4,
   },
-  avatarText: { color: colors.primary, fontWeight: '800', fontSize: 22 },
+  avatarText: { color: colors.primary, fontWeight: '700', fontSize: 18 },
   panelInner: { paddingHorizontal: spacing.md, paddingTop: spacing.sm, paddingBottom: 4 },
   section: {
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '700',
     letterSpacing: 1.4,
     textTransform: 'uppercase',
@@ -127,5 +127,5 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   muted: { ...typography.body, color: colors.textMuted, paddingVertical: spacing.md },
-  amount: { fontWeight: '700', color: colors.primary, fontSize: 14 },
+  amount: { fontWeight: '700', color: colors.primary, fontSize: 13 },
 });

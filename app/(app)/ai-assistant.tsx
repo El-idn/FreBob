@@ -990,7 +990,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.28,
   },
   promptDisabled: { opacity: 0.5 },
-  promptText: { color: colors.secondaryForeground, fontWeight: '700', fontSize: 13 },
+  promptText: { color: colors.secondaryForeground, fontWeight: '600', fontSize: 12 },
   botRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',
@@ -1204,8 +1204,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
     paddingVertical: 4,
     color: colors.text,
-    fontSize: 16,
-    lineHeight: 22,
+    fontSize: 14,
+    lineHeight: 20,
   },
   send: {
     width: 34,
@@ -1263,7 +1263,7 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingVertical: 10,
   },
-  newChatText: { color: colors.primary, fontWeight: '700' },
+  newChatText: { color: colors.primary, fontWeight: '600', fontSize: 13 },
   threadRow: {
     flexDirection: 'row',
     alignItems: 'center',

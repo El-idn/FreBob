@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useFocusEffect, useLocalSearchParams, router } from 'expo-router';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Enter, EnterFade, EnterUp, SectionLabel, StatusBadge } from '@/src/components/atoms';
@@ -8,6 +9,7 @@ import {
   HeroPill,
   HeroPillRow,
   PeriodTabs,
+  ScreenActionHeader,
   SearchField,
   SheetModal,
 } from '@/src/components/molecules';
@@ -15,18 +17,21 @@ import { PageCanvas } from '@/src/components/organisms';
 import { Button } from '@/src/components/atoms/Button';
 import { Field } from '@/src/components/molecules';
 import { showAlert } from '@/src/lib/alert';
+import { isApiEnabled } from '@/src/lib/api';
 import { formatNaira } from '@/src/lib/money';
 import { useAppStore } from '@/src/store/appStore';
-import { useBreakpoint } from '@/src/hooks/useBreakpoint';
+import type { Product } from '@/src/types';
 import { colors, radii, spacing, typography } from '@/src/theme';
 
 type Filter = 'all' | 'in' | 'low' | 'out';
 
 export default function InventoryScreen() {
-  const { isLarge } = useBreakpoint();
+  const params = useLocalSearchParams<{ productId?: string }>();
   const products = useAppStore((s) => s.products);
   const events = useAppStore((s) => s.inventoryEvents);
   const addProduct = useAppStore((s) => s.addProduct);
+  const updateProductStock = useAppStore((s) => s.updateProductStock);
+  const syncFromApi = useAppStore((s) => s.syncFromApi);
   const [filter, setFilter] = useState<Filter>('all');
   const [q, setQ] = useState('');
   const [showAdd, setShowAdd] = useState(false);
@@ -36,6 +41,26 @@ export default function InventoryScreen() {
   const [qty, setQty] = useState('10');
   const [threshold, setThreshold] = useState('5');
   const [saved, setSaved] = useState<string | null>(null);
+  const [stockProduct, setStockProduct] = useState<Product | null>(null);
+  const [stockQty, setStockQty] = useState('');
+  const [stockBusy, setStockBusy] = useState(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!isApiEnabled()) return;
+      void syncFromApi().catch(() => {});
+    }, [syncFromApi]),
+  );
+
+  useEffect(() => {
+    const id = typeof params.productId === 'string' ? params.productId : undefined;
+    if (!id) return;
+    const product = products.find((p) => p.id === id);
+    if (product) {
+      setStockProduct(product);
+      setStockQty(String(product.available));
+    }
+  }, [params.productId, products]);
 
   const filtered = useMemo(() => {
     return products.filter((p) => {
@@ -56,6 +81,35 @@ export default function InventoryScreen() {
   const outCount = products.filter((p) => p.available === 0).length;
   const stockValue = products.reduce((s, p) => s + p.available * p.unitPrice, 0);
   const watchCount = lowCount + outCount;
+
+  function openStockSheet(p: Product) {
+    setStockProduct(p);
+    setStockQty(String(p.available));
+  }
+
+  function closeStockSheet() {
+    setStockProduct(null);
+    setStockQty('');
+    if (params.productId) {
+      router.setParams({ productId: undefined });
+    }
+  }
+
+  async function submitStock() {
+    if (!stockProduct) return;
+    setStockBusy(true);
+    try {
+      const result = await updateProductStock(stockProduct.id, Number(stockQty) || 0);
+      if (!result.ok) {
+        showAlert('Cannot update stock', result.reason);
+        return;
+      }
+      setSaved(`${stockProduct.name} stock updated to ${Number(stockQty) || 0}.`);
+      closeStockSheet();
+    } finally {
+      setStockBusy(false);
+    }
+  }
 
   async function submitAdd() {
     const result = await addProduct({
@@ -81,18 +135,12 @@ export default function InventoryScreen() {
   return (
     <PageCanvas>
       <EnterFade>
-        <View style={styles.top}>
-          <View>
-            <Text style={styles.eyebrow}>Inventory</Text>
-            <Text style={[styles.title, isLarge && styles.titleLarge]}>Stock room</Text>
-          </View>
-          <Pressable
-            style={styles.addBtn}
-            onPress={() => setShowAdd(true)}
-            accessibilityLabel="Add product">
-            <Ionicons name="add" size={22} color={colors.white} />
-          </Pressable>
-        </View>
+        <ScreenActionHeader
+          eyebrow="Inventory"
+          title="Stock room"
+          onAdd={() => setShowAdd(true)}
+          addAccessibilityLabel="Add product"
+        />
       </EnterFade>
 
       {saved ? (
@@ -158,7 +206,12 @@ export default function InventoryScreen() {
               const out = p.available === 0;
               const last = i === filtered.length - 1;
               return (
-                <View key={p.id} style={[styles.row, last && styles.rowLast]}>
+                <Pressable
+                  key={p.id}
+                  onPress={() => openStockSheet(p)}
+                  style={[styles.row, last && styles.rowLast]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Update stock for ${p.name}`}>
                   <View style={[styles.iconWrap, out && styles.iconOut, low && styles.iconLow]}>
                     <Ionicons
                       name="cube-outline"
@@ -183,7 +236,7 @@ export default function InventoryScreen() {
                   ) : (
                     <Text style={styles.qty}>{p.available}</Text>
                   )}
-                </View>
+                </Pressable>
               );
             })}
           </View>
@@ -241,41 +294,38 @@ export default function InventoryScreen() {
         <Button title="Save product" onPress={submitAdd} />
         <Button title="Cancel" variant="ghost" onPress={() => setShowAdd(false)} />
       </SheetModal>
+
+      <SheetModal
+        visible={!!stockProduct}
+        onClose={closeStockSheet}
+        title={stockProduct ? `Update stock · ${stockProduct.name}` : 'Update stock'}>
+        {stockProduct ? (
+          <>
+            <Text style={styles.stockHint}>
+              Current: {stockProduct.available} available
+              {stockProduct.variant ? ` · ${stockProduct.variant}` : ''}
+            </Text>
+            <Field
+              label="Available quantity"
+              value={stockQty}
+              onChangeText={setStockQty}
+              keyboardType="number-pad"
+              placeholder="0"
+            />
+            <Button
+              title={stockBusy ? 'Saving…' : 'Save stock'}
+              onPress={submitStock}
+              disabled={stockBusy}
+            />
+            <Button title="Cancel" variant="ghost" onPress={closeStockSheet} />
+          </>
+        ) : null}
+      </SheetModal>
     </PageCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  top: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    marginBottom: 4,
-  },
-  eyebrow: { ...typography.eyebrow, opacity: 0.55 },
-  title: {
-    fontSize: 28,
-    fontWeight: '800',
-    color: colors.text,
-    letterSpacing: -0.7,
-    lineHeight: 34,
-  },
-  titleLarge: { fontSize: 34, lineHeight: 40 },
-  addBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
-    backgroundColor: colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255,255,255,0.35)',
-    shadowColor: colors.primary,
-    shadowOpacity: 0.35,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 5,
-  },
   banner: {
     backgroundColor: 'rgba(47, 158, 109, 0.12)',
     borderRadius: radii.md,
@@ -286,72 +336,58 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: 'rgba(47, 158, 109, 0.28)',
   },
-  bannerText: { color: colors.success, fontWeight: '700', flex: 1 },
-  bannerDismiss: { color: colors.success, fontSize: 12, fontWeight: '700' },
-  count: { ...typography.caption, color: colors.textMuted, fontWeight: '600' },
+  bannerText: { color: colors.success, fontWeight: '600', flex: 1, fontSize: 13 },
+  bannerDismiss: { color: colors.success, fontWeight: '700', fontSize: 12 },
+  count: { ...typography.caption, color: colors.textMuted },
   panel: {
     backgroundColor: colors.surface,
-    borderRadius: radii.xl,
-    borderWidth: 1.5,
-    borderColor: 'rgba(75, 31, 166, 0.2)',
-    paddingHorizontal: spacing.md,
-    shadowColor: colors.primary,
-    shadowOpacity: 0.12,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 4,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
     overflow: 'hidden',
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+    paddingHorizontal: spacing.md,
     paddingVertical: 14,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: 'rgba(75, 31, 166, 0.12)',
+    borderBottomColor: colors.border,
   },
   rowLast: { borderBottomWidth: 0 },
   iconWrap: {
-    width: 40,
-    height: 40,
+    width: 36,
+    height: 36,
     borderRadius: 12,
-    backgroundColor: colors.secondary,
+    backgroundColor: 'rgba(91, 33, 182, 0.1)',
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1.5,
-    borderColor: 'rgba(75, 31, 166, 0.16)',
   },
-  iconLow: {
-    backgroundColor: colors.accentLight,
-    borderColor: 'rgba(247, 147, 30, 0.4)',
-  },
-  iconOut: {
-    backgroundColor: 'rgba(229, 72, 77, 0.1)',
-    borderColor: 'rgba(229, 72, 77, 0.28)',
-  },
-  rowBody: { flex: 1, minWidth: 0, gap: 2 },
-  rowTitle: { fontSize: 15, fontWeight: '700', color: colors.text },
-  rowMeta: { ...typography.caption, color: colors.textMuted },
-  qty: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: colors.primary,
-    minWidth: 28,
-    textAlign: 'right',
-  },
+  iconLow: { backgroundColor: 'rgba(217, 119, 6, 0.12)' },
+  iconOut: { backgroundColor: 'rgba(220, 38, 38, 0.12)' },
+  rowBody: { flex: 1, minWidth: 0 },
+  rowTitle: { ...typography.label, fontWeight: '600', color: colors.text },
+  rowMeta: { ...typography.caption, color: colors.textMuted, marginTop: 2 },
+  qty: { ...typography.label, fontWeight: '700', color: colors.primary },
   event: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     gap: 10,
+    paddingHorizontal: spacing.md,
     paddingVertical: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: 'rgba(75, 31, 166, 0.12)',
+    borderBottomColor: colors.border,
   },
   eventDot: {
     width: 8,
     height: 8,
     borderRadius: 4,
     backgroundColor: colors.primary,
-    marginTop: 6,
+  },
+  stockHint: {
+    ...typography.caption,
+    color: colors.textMuted,
+    marginBottom: spacing.sm,
   },
 });

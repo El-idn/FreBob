@@ -2,12 +2,21 @@ export function formatNaira(amount: number): string {
   return `₦${amount.toLocaleString('en-NG')}`;
 }
 
+function localDateKey(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
 export function todayKey(): string {
-  return new Date().toISOString().slice(0, 10);
+  return localDateKey(new Date());
 }
 
 export function isToday(iso: string): boolean {
-  return iso.startsWith(todayKey());
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return false;
+  return localDateKey(d) === todayKey();
 }
 
 export function calcBalance(total: number, paid: number): number {

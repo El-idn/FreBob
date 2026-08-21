@@ -23,6 +23,7 @@ import { showAlert } from '@/src/lib/alert';
 import { extractRecord } from '@/src/lib/extract';
 import { isApiEnabled } from '@/src/lib/api';
 import { EXPO_AUDIO_UNAVAILABLE } from '@/src/lib/expoAudio';
+import { normalizeName } from '@/src/lib/normalizeName';
 import {
   cancelRecording,
   startRecording,
@@ -413,7 +414,12 @@ export default function AddRecordScreen() {
                     />
                   ))}
                 </ChipGroup>
-                <Field label="Customer name" value={customer} onChangeText={setCustomer} />
+                <Field
+                  label="Customer name"
+                  autoCapitalize="words"
+                  value={customer}
+                  onChangeText={setCustomer}
+                />
                 <Field label="Quantity" value={qty} onChangeText={setQty} keyboardType="number-pad" />
                 <Field
                   label="Amount paid"
@@ -425,15 +431,16 @@ export default function AddRecordScreen() {
                   title="Review sale"
                   onPress={() => {
                     const product = SEED_PRODUCTS.find((p) => p.id === productId);
+                    const customerName = normalizeName(customer) || 'Walk-in';
                     runExtract(() =>
                       extractRecord({
                         source: 'manual',
-                        text: `Manual entry: ${qty}x ${product?.name ?? productId} paid ${paid} for ${customer || 'Walk-in'}`,
+                        text: `Manual entry: ${qty}x ${product?.name ?? productId} paid ${paid} for ${customerName}`,
                         manual: {
                           productId,
                           quantity: Number(qty) || 1,
                           amountPaid: Number(paid) || 0,
-                          customerName: customer,
+                          customerName,
                           paymentMethod: 'cash',
                         },
                       }),

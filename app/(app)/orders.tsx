@@ -1,30 +1,39 @@
-import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { Enter, EnterFade, EnterUp, SectionLabel, StatusBadge } from '@/src/components/atoms';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import { Enter, EnterFade, EnterUp, InitialAvatar, SectionLabel, StatusBadge } from '@/src/components/atoms';
 import {
   DashEmptyState,
   GradientMetricHero,
   HeroPill,
   HeroPillRow,
+  ListRow,
+  Panel,
   PeriodTabs,
+  ScreenActionHeader,
   SearchField,
 } from '@/src/components/molecules';
 import { PageCanvas } from '@/src/components/organisms';
 import { Button } from '@/src/components/atoms/Button';
+import { isApiEnabled } from '@/src/lib/api';
 import { formatNaira } from '@/src/lib/money';
 import { useAppStore } from '@/src/store/appStore';
-import { useBreakpoint } from '@/src/hooks/useBreakpoint';
-import { colors, radii, spacing, typography } from '@/src/theme';
+import { colors, spacing, typography } from '@/src/theme';
 
 type PayFilter = 'all' | 'paid' | 'unpaid' | 'partial';
 
 export default function OrdersScreen() {
-  const { isLarge } = useBreakpoint();
   const orders = useAppStore((s) => s.orders);
+  const syncFromApi = useAppStore((s) => s.syncFromApi);
   const [q, setQ] = useState('');
   const [pay, setPay] = useState<PayFilter>('all');
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!isApiEnabled()) return;
+      void syncFromApi().catch(() => {});
+    }, [syncFromApi]),
+  );
 
   const filtered = useMemo(() => {
     return orders.filter((o) => {
@@ -49,18 +58,12 @@ export default function OrdersScreen() {
   return (
     <PageCanvas>
       <EnterFade>
-        <View style={styles.top}>
-          <View>
-            <Text style={styles.eyebrow}>Orders</Text>
-            <Text style={[styles.title, isLarge && styles.titleLarge]}>Sales ledger</Text>
-          </View>
-          <Pressable
-            style={styles.addBtn}
-            onPress={() => router.push('/(app)/add-record')}
-            accessibilityLabel="Capture sale">
-            <Ionicons name="add" size={22} color={colors.white} />
-          </Pressable>
-        </View>
+        <ScreenActionHeader
+          eyebrow="Orders"
+          title="Sales ledger"
+          onAdd={() => router.push('/(app)/add-record')}
+          addAccessibilityLabel="Capture sale"
+        />
       </EnterFade>
 
       <EnterUp delay={80}>
@@ -108,48 +111,37 @@ export default function OrdersScreen() {
         />
       ) : (
         <Enter delay={180}>
-          <View style={styles.panel}>
+          <Panel padded={false} style={styles.listPanel}>
             {filtered.map((o, i) => {
-              const last = i === filtered.length - 1;
               const product = o.items[0]?.productName ?? 'Items';
               return (
-                <Pressable
+                <ListRow
                   key={o.id}
+                  title={o.customerName}
+                  subtitle={`${product} · ${o.source}`}
+                  left={<InitialAvatar name={o.customerName} />}
+                  right={
+                    <View style={styles.rowRight}>
+                      <Text
+                        style={[
+                          styles.amount,
+                          o.balance > 0 ? { color: colors.accentDark } : { color: colors.success },
+                        ]}>
+                        {o.balance > 0 ? formatNaira(o.balance) : formatNaira(o.total)}
+                      </Text>
+                      <StatusBadge tone={o.paymentStatus === 'paid' ? 'success' : 'warning'}>
+                        {o.paymentStatus.replace('_', ' ')}
+                      </StatusBadge>
+                    </View>
+                  }
                   onPress={() =>
                     router.push({ pathname: '/(app)/order/[id]', params: { id: o.id } })
                   }
-                  style={({ pressed }) => [
-                    styles.row,
-                    last && styles.rowLast,
-                    pressed && styles.rowPressed,
-                  ]}>
-                  <View style={styles.avatar}>
-                    <Text style={styles.avatarText}>{o.customerName.slice(0, 1)}</Text>
-                  </View>
-                  <View style={styles.rowBody}>
-                    <Text style={styles.rowTitle} numberOfLines={1}>
-                      {o.customerName}
-                    </Text>
-                    <Text style={styles.rowMeta} numberOfLines={1}>
-                      {product} · {o.source}
-                    </Text>
-                  </View>
-                  <View style={styles.rowRight}>
-                    <Text
-                      style={[
-                        styles.amount,
-                        o.balance > 0 ? { color: colors.accentDark } : { color: colors.success },
-                      ]}>
-                      {o.balance > 0 ? formatNaira(o.balance) : formatNaira(o.total)}
-                    </Text>
-                    <StatusBadge tone={o.paymentStatus === 'paid' ? 'success' : 'warning'}>
-                      {o.paymentStatus.replace('_', ' ')}
-                    </StatusBadge>
-                  </View>
-                </Pressable>
+                  last={i === filtered.length - 1}
+                />
               );
             })}
-          </View>
+          </Panel>
         </Enter>
       )}
     </PageCanvas>
@@ -157,74 +149,8 @@ export default function OrdersScreen() {
 }
 
 const styles = StyleSheet.create({
-  top: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    marginBottom: 4,
-  },
-  eyebrow: { ...typography.eyebrow, opacity: 0.55 },
-  title: {
-    fontSize: 28,
-    fontWeight: '800',
-    color: colors.text,
-    letterSpacing: -0.7,
-    lineHeight: 34,
-  },
-  titleLarge: { fontSize: 34, lineHeight: 40 },
-  addBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
-    backgroundColor: colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255,255,255,0.35)',
-    shadowColor: colors.primary,
-    shadowOpacity: 0.35,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 5,
-  },
   count: { ...typography.caption, color: colors.textMuted, fontWeight: '600' },
-  panel: {
-    backgroundColor: colors.surface,
-    borderRadius: radii.xl,
-    borderWidth: 1.5,
-    borderColor: 'rgba(75, 31, 166, 0.2)',
-    paddingHorizontal: spacing.md,
-    shadowColor: colors.primary,
-    shadowOpacity: 0.12,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 4,
-    overflow: 'hidden',
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingVertical: 14,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: 'rgba(75, 31, 166, 0.12)',
-  },
-  rowLast: { borderBottomWidth: 0 },
-  rowPressed: { opacity: 0.82 },
-  avatar: {
-    width: 42,
-    height: 42,
-    borderRadius: 14,
-    backgroundColor: colors.secondary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1.5,
-    borderColor: 'rgba(75, 31, 166, 0.18)',
-  },
-  avatarText: { color: colors.primary, fontWeight: '800', fontSize: 15 },
-  rowBody: { flex: 1, minWidth: 0, gap: 2 },
-  rowTitle: { fontSize: 15, fontWeight: '700', color: colors.text },
-  rowMeta: { ...typography.caption, color: colors.textMuted },
+  listPanel: { paddingHorizontal: spacing.md },
   rowRight: { alignItems: 'flex-end', gap: 6 },
-  amount: { fontSize: 14, fontWeight: '800' },
+  amount: { fontSize: 13, fontWeight: '700' },
 });

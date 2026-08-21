@@ -89,10 +89,10 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(75, 31, 166, 0.16)',
   },
   metricValue: {
-    fontSize: 26,
-    fontWeight: '800',
+    fontSize: 22,
+    fontWeight: '700',
     color: colors.text,
-    letterSpacing: -0.5,
+    letterSpacing: -0.4,
   },
   metricSub: { ...typography.caption },
 });

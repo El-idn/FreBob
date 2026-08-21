@@ -1,15 +1,18 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { Badge } from '@/src/components/atoms/Badge';
 import { Button } from '@/src/components/atoms/Button';
 import { ChoiceChip, ChipGroup, Enter, EnterFade, SectionLabel, StatusBadge } from '@/src/components/atoms';
-import { DashEmptyState, Panel, SurfaceHeader } from '@/src/components/molecules';
+import { DashEmptyState, Panel, SheetModal, SurfaceHeader } from '@/src/components/molecules';
 import { PageCanvas } from '@/src/components/organisms';
 import { showAlert } from '@/src/lib/alert';
+import { findSameDayDuplicateSale } from '@/src/lib/duplicateSale';
 import { formatNaira } from '@/src/lib/money';
+import { findLocalProductMatch } from '@/src/lib/productMatch';
 import { useAppStore } from '@/src/store/appStore';
-import type { OrderStatus } from '@/src/types';
+import type { OrderStatus, Product } from '@/src/types';
 import { colors, radii, spacing, typography } from '@/src/theme';
 
 const PAYMENT_METHODS = ['cash', 'transfer', 'pos', 'other'] as const;
@@ -24,10 +27,16 @@ const EVENT_TYPES = [
 
 export default function ReviewScreen() {
   const pending = useAppStore((s) => s.pendingExtraction);
+  const orders = useAppStore((s) => s.orders);
+  const products = useAppStore((s) => s.products);
   const updatePendingFields = useAppStore((s) => s.updatePendingFields);
   const commitPending = useAppStore((s) => s.commitPending);
   const rejectPendingAsync = useAppStore((s) => s.rejectPendingAsync);
+  const addProduct = useAppStore((s) => s.addProduct);
   const [busy, setBusy] = useState(false);
+  const [stockGate, setStockGate] = useState<'choose' | 'add' | 'link' | null>(null);
+  const [addQty, setAddQty] = useState('');
+  const [addBusy, setAddBusy] = useState(false);
 
   if (!pending) {
     return (
@@ -50,7 +59,7 @@ export default function ReviewScreen() {
   const f = pending.fields;
   const uncertain = new Set(f.uncertainFields);
 
-  async function onApprove() {
+  async function persistApproved() {
     setBusy(true);
     try {
       const result = await commitPending();
@@ -69,6 +78,94 @@ export default function ReviewScreen() {
     } finally {
       setBusy(false);
     }
+  }
+
+  function continueApproveAfterStockReady() {
+    setStockGate(null);
+    void persistApproved();
+  }
+
+  async function onApprove() {
+    if (pending.source === 'voice') {
+      const dup = findSameDayDuplicateSale(pending.fields, orders);
+      if (dup) {
+        const item = dup.items[0];
+        const productBit = item
+          ? `${item.quantity}× ${item.productName}`
+          : 'order';
+        showAlert(
+          'Possible duplicate sale',
+          `You already recorded something like this today:\n${dup.customerName} · ${productBit} · ${formatNaira(dup.total)}\n\nSaving again will create another order.`,
+          [
+            { text: 'Cancel', style: 'cancel' },
+            {
+              text: 'Save anyway',
+              onPress: () => {
+                void runStockGateThenApprove();
+              },
+            },
+          ],
+        );
+        return;
+      }
+    }
+    await runStockGateThenApprove();
+  }
+
+  async function runStockGateThenApprove() {
+    const matched = findLocalProductMatch(
+      products,
+      pending.fields.productName,
+      pending.fields.variant,
+    );
+    if (!matched) {
+      setAddQty(String(Math.max(pending.fields.quantity, 1)));
+      setStockGate('choose');
+      return;
+    }
+    await persistApproved();
+  }
+
+  async function submitAddAndApprove() {
+    setAddBusy(true);
+    try {
+      const opening = Math.max(Number(addQty) || 0, pending.fields.quantity);
+      const result = await addProduct({
+        name: pending.fields.productName,
+        variant: pending.fields.variant,
+        unitPrice: pending.fields.unitPrice,
+        available: opening,
+        lowStockThreshold: 5,
+      });
+      if (!result.ok) {
+        showAlert('Cannot add product', result.reason);
+        return;
+      }
+      updatePendingFields({
+        productName: pending.fields.productName.trim(),
+        variant: pending.fields.variant?.trim() || undefined,
+      });
+      continueApproveAfterStockReady();
+    } finally {
+      setAddBusy(false);
+    }
+  }
+
+  function linkProductAndApprove(product: Product) {
+    const quantity = pending.fields.quantity;
+    const unitPrice = product.unitPrice || pending.fields.unitPrice;
+    const total = unitPrice * quantity;
+    const amountPaid = pending.fields.amountPaid;
+    const balance = Math.max(0, total - amountPaid);
+    updatePendingFields({
+      productName: product.name,
+      variant: product.variant,
+      unitPrice,
+      total,
+      balance,
+      paymentStatus: amountPaid <= 0 ? 'unpaid' : amountPaid >= total ? 'paid' : 'partially_paid',
+    });
+    continueApproveAfterStockReady();
   }
 
   return (
@@ -211,6 +308,75 @@ export default function ReviewScreen() {
           }
         }}
       />
+
+      <SheetModal
+        visible={stockGate === 'choose'}
+        onClose={() => setStockGate(null)}
+        title="Link to inventory">
+        <Text style={styles.stockGateBody}>
+          “{f.productName}” is not in your inventory yet. Add or link a product so FreBob can update
+          stock when you approve.
+        </Text>
+        <Button title="Add to inventory" onPress={() => setStockGate('add')} />
+        <Button
+          title="Link existing product"
+          variant="outline"
+          onPress={() => setStockGate('link')}
+          disabled={products.length === 0}
+        />
+        <Button title="Cancel" variant="ghost" onPress={() => setStockGate(null)} />
+      </SheetModal>
+
+      <SheetModal
+        visible={stockGate === 'add'}
+        onClose={() => setStockGate('choose')}
+        title="Add to inventory">
+        <Text style={styles.stockGateBody}>
+          {f.productName}
+          {f.variant ? ` · ${f.variant}` : ''} · {formatNaira(f.unitPrice)}
+        </Text>
+        <Text style={typography.caption}>Opening quantity (must cover this sale)</Text>
+        <TextInput
+          value={addQty}
+          onChangeText={setAddQty}
+          keyboardType="number-pad"
+          style={styles.input}
+          placeholderTextColor={colors.textMuted}
+        />
+        <Button
+          title={addBusy ? 'Adding…' : 'Add & approve'}
+          onPress={submitAddAndApprove}
+          disabled={addBusy}
+        />
+        <Button title="Back" variant="ghost" onPress={() => setStockGate('choose')} />
+      </SheetModal>
+
+      <SheetModal
+        visible={stockGate === 'link'}
+        onClose={() => setStockGate('choose')}
+        title="Link existing product">
+        <ScrollView style={styles.linkList}>
+          {products.map((p) => (
+            <Pressable
+              key={p.id}
+              style={styles.linkRow}
+              onPress={() => linkProductAndApprove(p)}
+              accessibilityRole="button">
+              <View style={{ flex: 1 }}>
+                <Text style={styles.linkTitle}>
+                  {p.name}
+                  {p.variant ? ` · ${p.variant}` : ''}
+                </Text>
+                <Text style={typography.caption}>
+                  {p.available} avail · {formatNaira(p.unitPrice)}
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+            </Pressable>
+          ))}
+        </ScrollView>
+        <Button title="Back" variant="ghost" onPress={() => setStockGate('choose')} />
+      </SheetModal>
     </PageCanvas>
   );
 }
@@ -356,5 +522,28 @@ const styles = StyleSheet.create({
     ...typography.caption,
     color: colors.accentDark,
     marginTop: 4,
+  },
+  stockGateBody: {
+    ...typography.body,
+    color: colors.text,
+    marginBottom: spacing.md,
+    lineHeight: 22,
+  },
+  linkList: {
+    maxHeight: 280,
+    marginBottom: spacing.sm,
+  },
+  linkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  linkTitle: {
+    ...typography.body,
+    fontWeight: '700',
+    color: colors.text,
   },
 });

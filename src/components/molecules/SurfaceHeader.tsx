@@ -1,7 +1,6 @@
 import { ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { BobAvatar } from '@/src/components/organisms/BobAvatar';
-import { useBreakpoint } from '@/src/hooks/useBreakpoint';
 import { colors, spacing, typography } from '@/src/theme';
 
 export function SurfaceHeader({
@@ -18,7 +17,6 @@ export function SurfaceHeader({
   /** Compact Bob mark above the title for in-app pages. */
   brand?: boolean;
 }) {
-  const { isLarge } = useBreakpoint();
   const showEyebrow = Boolean(eyebrow && eyebrow.trim().toLowerCase() !== title.trim().toLowerCase());
 
   return (
@@ -32,9 +30,7 @@ export function SurfaceHeader({
         ) : showEyebrow ? (
           <Text style={typography.eyebrow}>{eyebrow}</Text>
         ) : null}
-        <Text
-          style={[typography.title, isLarge && { fontSize: 32, lineHeight: 40 }]}
-          numberOfLines={2}>
+        <Text style={typography.title} numberOfLines={2}>
           {title}
         </Text>
         {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}

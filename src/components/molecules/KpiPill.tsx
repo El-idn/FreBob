@@ -64,16 +64,16 @@ const styles = StyleSheet.create({
   kpiPressable: {},
   kpiLabel: {
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '600',
     letterSpacing: 0.4,
     textTransform: 'uppercase',
     color: colors.textMuted,
   },
   kpiValue: {
-    fontSize: 18,
-    fontWeight: '800',
+    fontSize: 16,
+    fontWeight: '700',
     color: colors.primary,
-    letterSpacing: -0.3,
+    letterSpacing: -0.2,
   },
   kpiHint: { ...typography.caption, marginTop: 2 },
 });

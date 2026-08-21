@@ -206,7 +206,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(75, 31, 166, 0.2)',
   },
-  sideLinkText: { fontSize: 14, color: colors.textMuted },
+  sideLinkText: { fontSize: 13, fontWeight: '500', color: colors.textMuted },
   sideLinkTextActive: { color: colors.primary, fontWeight: '700' },
   help: {
     borderTopWidth: 1.5,
@@ -249,7 +249,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 2,
   },
-  tabLabel: { fontSize: 11, color: colors.textSubtle, fontWeight: '600' },
+  tabLabel: { fontSize: 10, color: colors.textSubtle, fontWeight: '600' },
   tabLabelActive: { color: colors.primary, fontWeight: '700' },
   fabWrap: {
     flex: 1,
