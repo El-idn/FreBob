@@ -1,12 +1,13 @@
-import { router } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Enter, EnterFade, SectionLabel } from '@/src/components/atoms';
 import { ListRow, Panel, SelectField, SurfaceHeader } from '@/src/components/molecules';
 import { PageCanvas } from '@/src/components/organisms';
 import { Button } from '@/src/components/atoms/Button';
-import { Pressable } from 'react-native';
 import { showAlert } from '@/src/lib/alert';
+import { apiHealth, isApiEnabled, type ApiHealth } from '@/src/lib/api';
 import { useAppStore } from '@/src/store/appStore';
 import type { LanguageCode } from '@/src/types';
 import { useBreakpoint } from '@/src/hooks/useBreakpoint';
@@ -28,10 +29,38 @@ export default function SettingsScreen() {
   const setLanguage = useAppStore((s) => s.setLanguage);
   const resetDemo = useAppStore((s) => s.resetDemo);
   const signOut = useAppStore((s) => s.signOut);
+  const [health, setHealth] = useState<ApiHealth | null>(null);
+  const [healthError, setHealthError] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
 
   const sheetStyle = isLarge
     ? { maxWidth: AUTH_CARD_MAX, alignSelf: 'center' as const, width: '100%' as const }
     : undefined;
+
+  const refreshHealth = useCallback(async () => {
+    if (!isApiEnabled()) {
+      setHealth(null);
+      setHealthError('API URL not configured');
+      return;
+    }
+    setChecking(true);
+    setHealthError(null);
+    try {
+      const next = await apiHealth();
+      setHealth(next);
+    } catch (err) {
+      setHealth(null);
+      setHealthError(err instanceof Error ? err.message : 'Could not reach API');
+    } finally {
+      setChecking(false);
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      void refreshHealth();
+    }, [refreshHealth]),
+  );
 
   return (
     <PageCanvas>
@@ -97,11 +126,47 @@ export default function SettingsScreen() {
         </Panel>
       </Enter>
 
+      <Enter delay={140}>
+        <SectionLabel>Connection</SectionLabel>
+        <Panel padded={false}>
+          <ListRow
+            title={checking ? 'Checking API…' : health?.ok ? 'API reachable' : 'API status'}
+            subtitle={
+              healthError
+                ? healthError
+                : health
+                  ? `Store ${health.store ?? '?'} · Gemini ${
+                      health.geminiConfigured ? 'on' : 'off'
+                    } · YarnGPT ${health.yarnGptConfigured ? 'on' : 'off'}`
+                  : isApiEnabled()
+                    ? 'Tap refresh before a live demo'
+                    : 'Set EXPO_PUBLIC_API_URL'
+            }
+            left={
+              <View style={styles.rowIcon}>
+                <Ionicons
+                  name={health?.ok ? 'cloud-done-outline' : 'cloud-offline-outline'}
+                  size={18}
+                  color={health?.ok ? colors.success : colors.primary}
+                />
+              </View>
+            }
+            right={
+              <Pressable onPress={() => void refreshHealth()} hitSlop={8} disabled={checking}>
+                <Text style={styles.refresh}>{checking ? '…' : 'Refresh'}</Text>
+              </Pressable>
+            }
+            last
+          />
+        </Panel>
+      </Enter>
+
       <Enter delay={160}>
         <SectionLabel>Privacy</SectionLabel>
         <Panel>
           <Text style={typography.body}>
             Demo data stays on this device. Approved records are never invented by the chatbot.
+            Live WhatsApp Business API is not connected yet — Capture WhatsApp stays a simulation.
           </Text>
         </Panel>
       </Enter>
@@ -161,4 +226,5 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(75, 31, 166, 0.14)',
   },
   panelGap: { gap: spacing.sm },
+  refresh: { color: colors.primary, fontSize: 12, fontWeight: '700' },
 });

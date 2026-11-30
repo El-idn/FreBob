@@ -160,7 +160,16 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   }
 }
 
-export async function apiHealth(): Promise<{ ok: boolean; store?: string }> {
+export type ApiHealth = {
+  ok: boolean;
+  store?: string;
+  supabaseConfigured?: boolean;
+  geminiConfigured?: boolean;
+  yarnGptConfigured?: boolean;
+  time?: string;
+};
+
+export async function apiHealth(): Promise<ApiHealth> {
   return apiFetch('/health');
 }
 

@@ -59,3 +59,4 @@ When `EXPO_PUBLIC_API_URL` is set, Capture → Review → Approve hit the API. E
 - Voice button is honest: YarnGPT only when the server has it configured.
 - Only **Approve** writes orders, payments, stock, and confirmed business memory.
 - Free-tier: no paid observability; cold starts are expected — wake first.
+- **Settings → Connection** shows store / Gemini / YarnGPT so you can prove the API is awake mid-demo.
