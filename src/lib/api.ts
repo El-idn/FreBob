@@ -77,13 +77,31 @@ async function authHeaders(): Promise<Record<string, string>> {
   );
 }
 
-async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const base = getApiBaseUrl();
-  if (!base) throw new ApiError('API URL not configured', 0);
+/** Free Render cold start can take ~1 minute; allow headroom + one retry. */
+const API_TIMEOUT_MS = 90_000;
+const API_RETRY_DELAY_MS = 2_000;
 
-  const auth = await authHeaders();
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isRetryableApiFailure(err: unknown): boolean {
+  if (err instanceof ApiError) {
+    return err.status === 502 || err.status === 503 || err.status === 504;
+  }
+  if (err instanceof Error && err.name === 'AbortError') return true;
+  if (err instanceof TypeError) return true; // network / failed to fetch
+  return false;
+}
+
+async function apiFetchOnce<T>(
+  base: string,
+  path: string,
+  auth: Record<string, string>,
+  init?: RequestInit,
+): Promise<T> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 20_000);
+  const timer = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
 
   try {
     const res = await fetch(`${base}${path}`, {
@@ -117,11 +135,28 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   } catch (err) {
     if (err instanceof ApiError) throw err;
     if (err instanceof Error && err.name === 'AbortError') {
-      throw new ApiError('API timed out', 0);
+      throw new ApiError(
+        'API timed out — the server may be waking from free-tier sleep. Try again.',
+        0,
+      );
     }
     throw err;
   } finally {
     clearTimeout(timer);
+  }
+}
+
+async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const base = getApiBaseUrl();
+  if (!base) throw new ApiError('API URL not configured', 0);
+
+  const auth = await authHeaders();
+  try {
+    return await apiFetchOnce<T>(base, path, auth, init);
+  } catch (err) {
+    if (!isRetryableApiFailure(err)) throw err;
+    await sleep(API_RETRY_DELAY_MS);
+    return apiFetchOnce<T>(base, path, auth, init);
   }
 }
 

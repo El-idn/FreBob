@@ -152,7 +152,7 @@ function AuthGate({ children }: { children: ReactNode }) {
     const root = segments[0];
     const inAuth = root === '(auth)';
     const inOnboarding = root === '(onboarding)';
-    const atSplash = !root || root === 'index';
+    const atSplash = !root || String(root) === 'index';
     const authScreen = segments[1];
     const onboardingScreen = segments[1];
     const onResetPassword = inAuth && authScreen === 'reset-password';

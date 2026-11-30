@@ -97,7 +97,7 @@ type SessionState = {
   inventoryEvents: InventoryEvent[];
   pendingExtraction: PendingExtraction | null;
   chatThreads: ChatThread[];
-  activeThreadId: string;
+  activeThreadId: string | null;
   chatMessages: ChatMessage[];
   scans: ScanRecord[];
   memories: MemoryNote[];

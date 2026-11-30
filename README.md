@@ -1,6 +1,6 @@
 # FreBob Mobile
 
-Expo React Native app for FreBob — authenticates with **Supabase**, syncs business data via the **Render** API.
+Expo React Native app for FreBob — authenticates with **Supabase**, syncs business data via the FreBob API (local or **Render**).
 
 ## Setup
 
@@ -8,16 +8,36 @@ Expo React Native app for FreBob — authenticates with **Supabase**, syncs busi
 cd mobile
 cp .env.example .env
 # Fill EXPO_PUBLIC_SUPABASE_URL, EXPO_PUBLIC_SUPABASE_ANON_KEY
-# EXPO_PUBLIC_API_URL should point at Render: …/v1
 # Keep EXPO_PUBLIC_UI_PREVIEW=0 for real auth
 npm install
+```
+
+### Local API vs Render (same `main` branch — no env git branches)
+
+Secrets stay in gitignored `.env`. Flip only the API URL:
+
+```bash
+# Talk to local server (cd ../server && npm run dev first)
+npm run use:local
+npx expo start --clear
+
+# Talk to production API
+npm run use:render
 npx expo start --clear
 ```
+
+- `use:local` → `http://localhost:4000/v1`
+- `use:render` → `https://frebob-backend.onrender.com/v1`
+- Optional template: [`.env.local.example`](./.env.local.example) (localhost defaults)
+
+Do **not** commit `.env`. Store builds use Render URLs from [`eas.json`](./eas.json).
+
+**Free Render cold starts:** the production API may sleep after idle. The app uses a 90s timeout and one retry. For heavy Ask Bob testing, use `use:local` with `server` `npm run dev`. Wake Render with `/v1/health` before demos. CI runs `npm run typecheck` on PRs.
 
 ## Real account flow
 
 1. **Sign up / Sign in** (Supabase email + password)
-2. App calls `POST /v1/auth/bootstrap` on Render with the JWT
+2. App calls `POST /v1/auth/bootstrap` on the API with the JWT
 3. If no business yet → **onboarding** (language → business setup + WhatsApp access)
 4. `POST /v1/auth/businesses` creates the business; granting WhatsApp access **seeds sample orders/customers/stock/conversations** on the server
 5. `syncFromApi` loads that data onto the dashboard

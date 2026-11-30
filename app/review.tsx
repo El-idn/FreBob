@@ -56,7 +56,9 @@ export default function ReviewScreen() {
     );
   }
 
-  const f = pending.fields;
+  // Local binding so nested handlers keep a non-null PendingExtraction.
+  const review = pending;
+  const f = review.fields;
   const uncertain = new Set(f.uncertainFields);
 
   async function persistApproved() {
@@ -86,8 +88,8 @@ export default function ReviewScreen() {
   }
 
   async function onApprove() {
-    if (pending.source === 'voice') {
-      const dup = findSameDayDuplicateSale(pending.fields, orders);
+    if (review.source === 'voice') {
+      const dup = findSameDayDuplicateSale(review.fields, orders);
       if (dup) {
         const item = dup.items[0];
         const productBit = item
@@ -115,11 +117,11 @@ export default function ReviewScreen() {
   async function runStockGateThenApprove() {
     const matched = findLocalProductMatch(
       products,
-      pending.fields.productName,
-      pending.fields.variant,
+      review.fields.productName,
+      review.fields.variant,
     );
     if (!matched) {
-      setAddQty(String(Math.max(pending.fields.quantity, 1)));
+      setAddQty(String(Math.max(review.fields.quantity, 1)));
       setStockGate('choose');
       return;
     }
@@ -129,11 +131,11 @@ export default function ReviewScreen() {
   async function submitAddAndApprove() {
     setAddBusy(true);
     try {
-      const opening = Math.max(Number(addQty) || 0, pending.fields.quantity);
+      const opening = Math.max(Number(addQty) || 0, review.fields.quantity);
       const result = await addProduct({
-        name: pending.fields.productName,
-        variant: pending.fields.variant,
-        unitPrice: pending.fields.unitPrice,
+        name: review.fields.productName,
+        variant: review.fields.variant,
+        unitPrice: review.fields.unitPrice,
         available: opening,
         lowStockThreshold: 5,
       });
@@ -142,8 +144,8 @@ export default function ReviewScreen() {
         return;
       }
       updatePendingFields({
-        productName: pending.fields.productName.trim(),
-        variant: pending.fields.variant?.trim() || undefined,
+        productName: review.fields.productName.trim(),
+        variant: review.fields.variant?.trim() || undefined,
       });
       continueApproveAfterStockReady();
     } finally {
@@ -152,10 +154,10 @@ export default function ReviewScreen() {
   }
 
   function linkProductAndApprove(product: Product) {
-    const quantity = pending.fields.quantity;
-    const unitPrice = product.unitPrice || pending.fields.unitPrice;
+    const quantity = review.fields.quantity;
+    const unitPrice = product.unitPrice || review.fields.unitPrice;
     const total = unitPrice * quantity;
-    const amountPaid = pending.fields.amountPaid;
+    const amountPaid = review.fields.amountPaid;
     const balance = Math.max(0, total - amountPaid);
     updatePendingFields({
       productName: product.name,
