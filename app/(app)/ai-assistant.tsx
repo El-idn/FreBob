@@ -34,6 +34,12 @@ import { useBreakpoint } from '@/src/hooks/useBreakpoint';
 import { showAlert } from '@/src/lib/alert';
 import { apiStt, apiTts, isApiEnabled } from '@/src/lib/api';
 import { EXPO_AUDIO_UNAVAILABLE, loadExpoAudio } from '@/src/lib/expoAudio';
+import {
+  PIDGIN_VOICE_TEXT_ONLY,
+  playTtsMp3,
+  type TtsPlaybackHandle,
+  VOICE_NOTE_WEB,
+} from '@/src/lib/ttsPlayback';
 import { readAudioBase64 } from '@/src/lib/voiceCapture';
 import { colors, CHAT_PANEL_MAX, radii, spacing, typography } from '@/src/theme';
 import { useAppStore } from '@/src/store/appStore';
@@ -43,15 +49,6 @@ import type { ChatMessage, LanguageCode } from '@/src/types';
 
 /** Matches AppShell bottomNav height (safe-area handled separately). */
 const TAB_BAR_HEIGHT = 64;
-
-type AudioPlayerHandle = {
-  play: () => void;
-  remove: () => void;
-  addListener: (
-    event: 'playbackStatusUpdate',
-    cb: (status: { didJustFinish?: boolean }) => void,
-  ) => { remove: () => void };
-};
 
 type AudioRecorderHandle = {
   uri: string | null;
@@ -92,9 +89,9 @@ export default function AiAssistantScreen() {
   const [inputFocused, setInputFocused] = useState(false);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const listRef = useRef<FlatList>(null);
-  const soundRef = useRef<AudioPlayerHandle | null>(null);
+  const ttsPlaybackRef = useRef<TtsPlaybackHandle | null>(null);
   const recordingRef = useRef<AudioRecorderHandle | null>(null);
-  const playbackSubRef = useRef<{ remove: () => void } | null>(null);
+  const voiceSupported = language !== 'pcm';
 
   const busy = thinking || recording || transcribing;
   const hasUserMsgs = messages.some((m) => m.role === 'user');
@@ -126,16 +123,20 @@ export default function AiAssistantScreen() {
 
   useEffect(() => {
     return () => {
-      playbackSubRef.current?.remove();
-      playbackSubRef.current = null;
-      soundRef.current?.remove();
-      soundRef.current = null;
+      ttsPlaybackRef.current?.stop();
+      ttsPlaybackRef.current = null;
       if (recordingRef.current) {
         void recordingRef.current.stop().catch(() => undefined);
         recordingRef.current = null;
       }
     };
   }, []);
+
+  function stopSpeaking() {
+    ttsPlaybackRef.current?.stop();
+    ttsPlaybackRef.current = null;
+    setSpeaking(false);
+  }
 
   async function send(q: string) {
     const question = q.trim();
@@ -152,6 +153,11 @@ export default function AiAssistantScreen() {
 
   async function toggleVoiceNote() {
     if (thinking || transcribing || speaking) return;
+
+    if (Platform.OS === 'web') {
+      showAlert('Voice note', VOICE_NOTE_WEB);
+      return;
+    }
 
     if (recording && recordingRef.current) {
       try {
@@ -231,13 +237,7 @@ export default function AiAssistantScreen() {
         return;
       }
 
-      if (soundRef.current) {
-        playbackSubRef.current?.remove();
-        playbackSubRef.current = null;
-        soundRef.current.remove();
-        soundRef.current = null;
-        setSpeaking(false);
-      }
+      if (speaking) stopSpeaking();
 
       await audio.setAudioModeAsync({
         allowsRecording: true,
@@ -261,38 +261,29 @@ export default function AiAssistantScreen() {
   }
 
   async function speakLatestReply() {
+    if (speaking) {
+      stopSpeaking();
+      return;
+    }
+
     const latest = [...messages].reverse().find((m) => m.role === 'assistant' && m.text.trim());
     if (!latest) {
-      showAlert('Voice', 'Ask Bob a question first, then tap voice to hear the answer.');
+      showAlert('Voice', 'Ask Bob a question first, then tap the speaker to hear the answer.');
       return;
     }
     if (!isApiEnabled()) {
       showAlert('Voice', 'Connect FreBob API to use YarnGPT voice.');
       return;
     }
-    if (language === 'pcm') {
-      showAlert(
-        'Voice',
-        'Pidgin stays text-only for now. Switch language to English, Yoruba, Hausa, or Igbo to hear YarnGPT.',
-      );
+    if (!voiceSupported) {
+      showAlert('Voice', PIDGIN_VOICE_TEXT_ONLY);
       return;
     }
 
     try {
+      ttsPlaybackRef.current?.stop();
+      ttsPlaybackRef.current = null;
       setSpeaking(true);
-      if (soundRef.current) {
-        playbackSubRef.current?.remove();
-        playbackSubRef.current = null;
-        soundRef.current.remove();
-        soundRef.current = null;
-      }
-
-      const audio = await loadExpoAudio();
-      if (!audio?.createAudioPlayer) {
-        showAlert('Voice', EXPO_AUDIO_UNAVAILABLE);
-        setSpeaking(false);
-        return;
-      }
 
       const result = await apiTts({ text: latest.text, language });
       if (!result.supported || !result.audioBase64) {
@@ -301,27 +292,20 @@ export default function AiAssistantScreen() {
         return;
       }
 
-      await audio.setAudioModeAsync({
-        playsInSilentMode: true,
-        shouldPlayInBackground: false,
-      });
-
-      const uri = `data:${result.mimeType};base64,${result.audioBase64}`;
-      const player = audio.createAudioPlayer({ uri });
-      soundRef.current = player;
-      playbackSubRef.current = player.addListener('playbackStatusUpdate', (status) => {
-        if (status.didJustFinish) {
-          playbackSubRef.current?.remove();
-          playbackSubRef.current = null;
-          player.remove();
-          if (soundRef.current === player) soundRef.current = null;
+      ttsPlaybackRef.current = await playTtsMp3({
+        mimeType: result.mimeType,
+        audioBase64: result.audioBase64,
+        onEnded: () => {
+          ttsPlaybackRef.current = null;
           setSpeaking(false);
-        }
+        },
       });
-      player.play();
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Could not play YarnGPT audio.';
-      showAlert('Voice', /ExpoAudio|ExponentAV|native module/i.test(msg) ? EXPO_AUDIO_UNAVAILABLE : msg);
+      showAlert(
+        'Voice',
+        /ExpoAudio|ExponentAV|native module/i.test(msg) ? EXPO_AUDIO_UNAVAILABLE : msg,
+      );
       setSpeaking(false);
     }
   }
@@ -346,9 +330,13 @@ export default function AiAssistantScreen() {
                 <Text style={styles.online}>
                   {thinking
                     ? 'Bob is reading your FreBob data…'
-                    : speaking
-                      ? 'Speaking with YarnGPT…'
-                      : 'Online · FreBob + your records'}
+                    : transcribing
+                      ? 'Transcribing your voice note…'
+                      : speaking
+                        ? 'Speaking with YarnGPT…'
+                        : voiceSupported
+                          ? 'Online · FreBob + YarnGPT voice'
+                          : 'Online · Pidgin is text-only (voice off)'}
                 </Text>
               </View>
             </View>
@@ -454,7 +442,8 @@ export default function AiAssistantScreen() {
                   />
                   <SpeakButton
                     speaking={speaking}
-                    disabled={busy}
+                    disabled={busy && !speaking}
+                    voiceSupported={voiceSupported}
                     onPress={() => void speakLatestReply()}
                   />
                   <Pressable
@@ -495,9 +484,14 @@ export default function AiAssistantScreen() {
                       setLanguageOpen(false);
                     }}
                     style={[styles.langOption, on && styles.langOptionOn]}>
-                    <Text style={[styles.langOptionText, on && styles.langOptionTextOn]}>
-                      {l.label}
-                    </Text>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={[styles.langOptionText, on && styles.langOptionTextOn]}>
+                        {l.label}
+                      </Text>
+                      <Text style={styles.langVoiceHint}>
+                        {l.voice ? 'YarnGPT voice' : 'Text only · no YarnGPT voice'}
+                      </Text>
+                    </View>
                     {on ? (
                       <Ionicons name="checkmark" size={18} color={colors.primary} />
                     ) : null}
@@ -840,10 +834,12 @@ function RecordButton({
 function SpeakButton({
   speaking,
   disabled,
+  voiceSupported,
   onPress,
 }: {
   speaking: boolean;
   disabled: boolean;
+  voiceSupported: boolean;
   onPress: () => void;
 }) {
   const pulse = useSharedValue(1);
@@ -864,16 +860,29 @@ function SpeakButton({
         style={[
           styles.toolBtn,
           speaking && styles.toolBtnSpeaking,
-          (disabled || speaking) && styles.toolBtnDisabled,
+          !voiceSupported && styles.toolBtnMuted,
+          disabled && !speaking && styles.toolBtnDisabled,
         ]}
-        disabled={disabled || speaking}
+        disabled={disabled && !speaking}
         accessibilityRole="button"
-        accessibilityLabel="Play Bob reply with YarnGPT"
+        accessibilityLabel={
+          speaking
+            ? 'Stop YarnGPT voice'
+            : voiceSupported
+              ? 'Play Bob reply with YarnGPT'
+              : 'Pidgin is text-only; switch language for YarnGPT'
+        }
         onPress={onPress}>
         <Ionicons
-          name={speaking ? 'volume-high' : 'volume-medium-outline'}
+          name={speaking ? 'stop' : voiceSupported ? 'volume-medium-outline' : 'volume-mute-outline'}
           size={18}
-          color={speaking ? colors.accentDark : colors.primary}
+          color={
+            speaking
+              ? colors.accentDark
+              : voiceSupported
+                ? colors.primary
+                : colors.textMuted
+          }
         />
       </Pressable>
     </Animated.View>
@@ -1167,6 +1176,12 @@ const styles = StyleSheet.create({
     color: colors.primary,
     fontWeight: '700',
   },
+  langVoiceHint: {
+    fontSize: 11,
+    color: colors.textMuted,
+    marginTop: 2,
+    fontWeight: '500',
+  },
   composer: {
     paddingHorizontal: spacing.md,
     paddingTop: spacing.sm,
@@ -1235,6 +1250,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   toolBtnDisabled: { opacity: 0.4 },
+  toolBtnMuted: { opacity: 0.55 },
   toolBtnRecording: {
     backgroundColor: colors.primary,
   },

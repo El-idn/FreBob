@@ -47,6 +47,7 @@
     "use:local": "node scripts/set-api-url.mjs local",
     "use:render": "node scripts/set-api-url.mjs render",
     "wake:render": "node scripts/wake-render.mjs",
+    "wake:demo": "node scripts/wake-demo.mjs",
     "build:preview": "npx eas-cli build -p android --profile preview",
     "build:production": "npx eas-cli build -p android --profile production"
   },

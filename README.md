@@ -69,7 +69,7 @@ npm run web
 # open http://localhost:8081
 ```
 
-**Production web** deploys as a Render Static Site (`frebob-web`) — see [`RENDER.md`](./RENDER.md).
+**Production web** deploys as a Render Static Site (`frebob-web`) — see [`RENDER.md`](./RENDER.md). Before a browser pitch: `npm run wake:demo` (wakes API + prints the web URL).
 
 ## Stack
 

@@ -166,6 +166,8 @@ export type ApiHealth = {
   supabaseConfigured?: boolean;
   geminiConfigured?: boolean;
   yarnGptConfigured?: boolean;
+  yarnGptVoiceLanguages?: string[];
+  yarnGptTextOnlyLanguages?: string[];
   time?: string;
 };
 

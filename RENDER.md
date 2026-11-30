@@ -68,12 +68,26 @@ https://frebob-web.onrender.com
 
 Default API code allows `*` when unset — then no change is required.
 
+## Investor / browser pitch (wake first)
+
+Free API sleeps after idle. Before opening the static site:
+
+```bash
+cd mobile
+npm run wake:demo
+# wakes https://frebob-backend.onrender.com/v1/health
+# prints https://frebob-web.onrender.com (+ override via FREBOB_WEB_URL)
+```
+
+Then open the web URL, sign in or Explore Demo, and confirm **Settings → Connection** shows Gemini / YarnGPT.
+
 ## Smoke checks
 
 - Login or Explore Demo loads.
 - Dashboard sync reaches `frebob-backend` without CORS errors.
 - Refresh on a deep path (e.g. `/settings`) does not 404.
 - Ask Bob works when Gemini credits are healthy.
+- Speaker plays YarnGPT on web (not Pidgin); mic voice notes remain mobile-only.
 
 ## Mobile (EAS)
 

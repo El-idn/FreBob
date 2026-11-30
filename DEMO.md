@@ -7,26 +7,35 @@ Free Render sleeps after ~15 minutes idle. **Wake before the room fills:**
 ```bash
 # From mobile/
 npm run use:render
-npm run wake:render
-# expect: ok store=supabase (or memory) — wait and re-run if it times out
+npm run wake:demo
+# wakes API + prints browser URL + checklist
 ```
 
-Or open: `https://frebob-backend.onrender.com/v1/health`
+Or: `npm run wake:render` / open `https://frebob-backend.onrender.com/v1/health`
 
 Checklist:
 
-1. Wake API (`wake:render` or health URL) — allow up to ~60s on first hit
+1. Wake API (`wake:demo` / `wake:render`) — allow up to ~60s on first hit
 2. Confirm Supabase migrations through `011` are applied (create_business + persist_approved_order)
 3. Use a real sign-in account **or** Explore Demo for offline sample data
 4. Rehearse Capture → Approve once so Gemini/cold-start quirks are behind you
 
-Then start the app:
+### Browser pitch (Render static web)
+
+```bash
+npm run wake:demo
+# then open https://frebob-web.onrender.com  (or FREBOB_WEB_URL)
+```
+
+On web: type Ask Bob questions; speaker button plays YarnGPT (HTML audio). Voice **notes** (mic) stay mobile-only. Pidgin replies are text-only — switch language for voice.
+
+Local browser: `npm run web` → `http://localhost:8081` (still wake the API if using Render).
+
+### Mobile / Expo Go
 
 ```bash
 npx expo start --clear
 ```
-
-Use Expo Go (SDK 57+) or web at the Metro URL.
 
 ## Optional: local API (daily work)
 
@@ -56,7 +65,8 @@ When `EXPO_PUBLIC_API_URL` is set, Capture → Review → Approve hit the API. E
 ## Labels to call out
 
 - WhatsApp / SMS paths show **Simulation** — not live WhatsApp Business API.
-- Voice button is honest: YarnGPT only when the server has it configured.
+- YarnGPT speaks English / Yoruba / Hausa / Igbo; **Pidgin is text-only**.
+- Web: speaker works; mic voice notes need the mobile app.
 - Only **Approve** writes orders, payments, stock, and confirmed business memory.
 - Free-tier: no paid observability; cold starts are expected — wake first.
 - **Settings → Connection** shows store / Gemini / YarnGPT so you can prove the API is awake mid-demo.
