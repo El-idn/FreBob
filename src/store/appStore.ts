@@ -3,9 +3,9 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 import { getDemoMemoriesForCategory } from '@/src/data/demoUi';
 import { DEMO_BUSINESS, DEMO_USER, getSeedForCategory } from '@/src/data/seed';
 import { TOUR_STEP_COUNT } from '@/src/data/tour';
-import { apiAddProduct, apiApprove, apiCancelOrder, apiCreateBusiness, apiFetchBusinessBundle, apiRecordPayment, apiReject, apiUpdateBusiness, apiUpdateProductStock, bindApiSession, isApiEnabled } from '@/src/lib/api';
+import { apiAddProduct, apiApprove, apiCancelOrder, apiCreateBusiness, apiFetchBusinessBundle, apiFetchOrdersPage, apiRecordPayment, apiReject, apiUpdateBusiness, apiUpdateProductStock, bindApiSession, isApiEnabled } from '@/src/lib/api';
 import { getAccessToken, signOutRemote } from '@/src/lib/auth';
-import { isToday, uid } from '@/src/lib/money';
+import { isToday, newUuid, uid } from '@/src/lib/money';
 import { findLocalProductMatch } from '@/src/lib/productMatch';
 import type {
   AppNotification,
@@ -22,7 +22,13 @@ import type {
   ScanRecord,
   User,
 } from '@/src/types';
+import {
+  authInitialState,
+  authPartialize,
+  type PendingOnboardingDraft,
+} from './authSlice';
 import { bindChatSession, useChatStore } from './chatStore';
+import { mergeOrdersKeepingHistory, opsPartialize, upsertById } from './opsSlice';
 import { persistStorage } from './persistStorage';
 import {
   buildDerivedNotifications,
@@ -30,20 +36,12 @@ import {
   seedOperationalState,
 } from './storeHelpers';
 
+export type { PendingOnboardingDraft };
+
 type OnboardingExtras = {
   starterProducts?: string;
   inventoryNotes?: string;
   whatsappAccessEnabled?: boolean;
-};
-
-export type PendingOnboardingDraft = {
-  name: string;
-  category: string;
-  location: string;
-  phone?: string;
-  currency: string;
-  language: LanguageCode;
-  whatsappAccessEnabled: boolean;
 };
 
 type SessionState = {
@@ -107,11 +105,14 @@ type SessionState = {
   rejectPending: () => void;
   rejectPendingAsync: () => Promise<void>;
   lastSyncAt: string | null;
+  ordersNextCursor: { before: string; beforeId: string } | null;
   syncFromApi: (opts?: { mode?: 'full' | 'delta' }) => Promise<void>;
+  loadOlderOrders: () => Promise<{ ok: true; added: number } | { ok: false; reason: string }>;
   recordPayment: (
     orderId: string,
     amount: number,
     method?: Payment['method'],
+    paymentId?: string,
   ) => Promise<{ ok: true } | { ok: false; reason: string }>;
   cancelOrder: (
     orderId: string,
@@ -195,16 +196,9 @@ function syncNotifications(
 export const useAppStore = create<SessionState>()(
   persist(
     (set, get) => ({
-      hydrated: false,
-      isAuthenticated: false,
-      hasOnboarded: false,
-      demoMode: false,
-      tourStep: null,
-      user: null,
-      business: null,
-      language: 'en',
-      pendingOnboardingDraft: null,
+      ...authInitialState,
       lastSyncAt: null,
+      ordersNextCursor: null,
       ...emptyOperationalState(),
             // chat reset via useChatStore below
 
@@ -838,31 +832,69 @@ export const useAppStore = create<SessionState>()(
           since ? { since } : undefined,
         );
 
-        const upsert = <T extends { id: string }>(existing: T[], incoming: T[]): T[] => {
-          if (!bundle.delta) return incoming;
-          if (!incoming.length) return existing;
-          const map = new Map(existing.map((row) => [row.id, row]));
-          for (const row of incoming) map.set(row.id, row);
-          return Array.from(map.values());
-        };
-
+        const nextOrders = mergeOrdersKeepingHistory(
+          state.orders,
+          bundle.orders ?? [],
+          bundle.delta,
+        );
         set({
-          products: upsert(state.products, bundle.products ?? []),
-          customers: upsert(state.customers, bundle.customers ?? []),
-          orders: upsert(state.orders, bundle.orders ?? []),
-          memories: upsert(state.memories, bundle.memories ?? []),
-          conversations: upsert(state.conversations, bundle.conversations ?? []),
-          payments: upsert(state.payments, bundle.payments ?? []),
-          inventoryEvents: upsert(state.inventoryEvents, bundle.inventoryEvents ?? []),
+          products: upsertById(state.products, bundle.products ?? []),
+          customers: upsertById(state.customers, bundle.customers ?? []),
+          orders: nextOrders,
+          memories: upsertById(state.memories, bundle.memories ?? []),
+          conversations: upsertById(state.conversations, bundle.conversations ?? []),
+          payments: upsertById(state.payments, bundle.payments ?? []),
+          inventoryEvents: upsertById(state.inventoryEvents, bundle.inventoryEvents ?? []),
           lastSyncAt: bundle.syncedAt,
+          ordersNextCursor:
+            nextOrders.length > 0
+              ? {
+                  before: nextOrders[nextOrders.length - 1]!.createdAt,
+                  beforeId: nextOrders[nextOrders.length - 1]!.id,
+                }
+              : null,
         });
         syncNotifications(set, get);
       },
 
-      recordPayment: async (orderId, amount, method = 'cash') => {
+      loadOlderOrders: async () => {
+        if (!isApiEnabled()) {
+          return { ok: false, reason: 'API not configured' };
+        }
+        const state = get();
+        const cursor = state.ordersNextCursor;
+        if (!cursor) {
+          return { ok: false, reason: 'No older orders cursor' };
+        }
+        try {
+          const page = await apiFetchOrdersPage({
+            before: cursor.before,
+            beforeId: cursor.beforeId,
+            limit: 50,
+          });
+          const existingIds = new Set(state.orders.map((o) => o.id));
+          const added = page.orders.filter((o) => !existingIds.has(o.id));
+          const next = [...state.orders, ...added].sort((a, b) =>
+            b.createdAt.localeCompare(a.createdAt),
+          );
+          set({
+            orders: next,
+            ordersNextCursor: page.nextCursor,
+          });
+          return { ok: true, added: added.length };
+        } catch (err) {
+          return {
+            ok: false,
+            reason: err instanceof Error ? err.message : 'Could not load older orders',
+          };
+        }
+      },
+
+      recordPayment: async (orderId, amount, method = 'cash', paymentId) => {
+        const stablePaymentId = paymentId?.trim() || newUuid();
         if (isApiEnabled()) {
           try {
-            await apiRecordPayment(orderId, amount, method);
+            await apiRecordPayment(orderId, amount, method, stablePaymentId);
           } catch (err) {
             return {
               ok: false,
@@ -880,39 +912,42 @@ export const useAppStore = create<SessionState>()(
         }
 
         if (order && order.orderStatus !== 'cancelled' && amount > 0) {
-          const pay = Math.min(amount, order.balance || order.total - order.amountPaid);
-          const amountPaid = order.amountPaid + pay;
-          const balance = Math.max(0, order.total - amountPaid);
-          const paymentStatus =
-            balance <= 0 ? 'paid' : amountPaid > 0 ? 'partially_paid' : 'unpaid';
-          const now = new Date().toISOString();
-          set({
-            orders: state.orders.map((o) =>
-              o.id === orderId ? { ...o, amountPaid, balance, paymentStatus } : o,
-            ),
-            payments: [
-              { id: uid('pay'), orderId, amount: pay, method, createdAt: now },
-              ...state.payments,
-            ],
-            customers: state.customers.map((c) =>
-              c.id === order.customerId
-                ? { ...c, balanceOwed: Math.max(0, c.balanceOwed - pay) }
-                : c,
-            ),
-            memories: [
-              {
-                id: uid('mem'),
-                title: `Payment · ${order.customerName}`,
-                body: `Recorded ₦${pay.toLocaleString('en-NG')} (${method}) on order ${orderId}.`,
-                trust: 'confirmed',
-                source: 'payment',
-                createdAt: now,
-                orderId,
-              },
-              ...state.memories,
-            ],
-          });
-          syncNotifications(set, get);
+          const already = state.payments.some((p) => p.id === stablePaymentId);
+          if (!already) {
+            const pay = Math.min(amount, order.balance || order.total - order.amountPaid);
+            const amountPaid = order.amountPaid + pay;
+            const balance = Math.max(0, order.total - amountPaid);
+            const paymentStatus =
+              balance <= 0 ? 'paid' : amountPaid > 0 ? 'partially_paid' : 'unpaid';
+            const now = new Date().toISOString();
+            set({
+              orders: state.orders.map((o) =>
+                o.id === orderId ? { ...o, amountPaid, balance, paymentStatus } : o,
+              ),
+              payments: [
+                { id: stablePaymentId, orderId, amount: pay, method, createdAt: now },
+                ...state.payments,
+              ],
+              customers: state.customers.map((c) =>
+                c.id === order.customerId
+                  ? { ...c, balanceOwed: Math.max(0, c.balanceOwed - pay) }
+                  : c,
+              ),
+              memories: [
+                {
+                  id: uid('mem'),
+                  title: `Payment · ${order.customerName}`,
+                  body: `Recorded ₦${pay.toLocaleString('en-NG')} (${method}) on order ${orderId}.`,
+                  trust: 'confirmed',
+                  source: 'payment',
+                  createdAt: now,
+                  orderId,
+                },
+                ...state.memories,
+              ],
+            });
+            syncNotifications(set, get);
+          }
         }
 
         if (isApiEnabled()) {
@@ -1251,22 +1286,11 @@ export const useAppStore = create<SessionState>()(
           };
         }
         return {
-          isAuthenticated: state.isAuthenticated,
-          hasOnboarded: state.hasOnboarded,
-          user: state.user,
-          business: state.business,
-          products: state.products,
-          customers: state.customers,
-          orders: state.orders,
-          payments: state.payments,
-          inventoryEvents: state.inventoryEvents,
+          ...authPartialize(state),
+          ...opsPartialize(state),
           scans: state.scans,
-          memories: state.memories,
-          conversations: state.conversations,
           notifications: state.notifications,
           dismissedNotificationIds: state.dismissedNotificationIds,
-          language: state.language,
-          lastSyncAt: state.lastSyncAt,
         };
       },
       onRehydrateStorage: () => (state, error) => {

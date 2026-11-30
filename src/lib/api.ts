@@ -488,12 +488,37 @@ export async function apiRecordPayment(
   orderId: string,
   amount: number,
   method: 'cash' | 'transfer' | 'pos' | 'other' = 'cash',
+  paymentId?: string,
 ) {
   const bid = resolveBusinessId();
   return apiFetch<{ ok: boolean }>(`/businesses/${bid}/orders/${orderId}/payments`, {
     method: 'POST',
-    body: JSON.stringify({ amount, method }),
+    body: JSON.stringify({ amount, method, paymentId }),
   });
+}
+
+export async function apiFetchOrdersPage(opts?: {
+  before?: string;
+  beforeId?: string;
+  limit?: number;
+}): Promise<{
+  orders: Order[];
+  nextCursor: { before: string; beforeId: string } | null;
+}> {
+  const bid = resolveBusinessId();
+  const params = new URLSearchParams();
+  if (opts?.before) params.set('before', opts.before);
+  if (opts?.beforeId) params.set('beforeId', opts.beforeId);
+  if (opts?.limit) params.set('limit', String(opts.limit));
+  const qs = params.toString() ? `?${params}` : '';
+  const data = await apiFetch<{
+    orders: ApiOrder[];
+    nextCursor?: { before: string; beforeId: string } | null;
+  }>(`/businesses/${bid}/orders${qs}`);
+  return {
+    orders: (data.orders ?? []).map(mapApiOrder),
+    nextCursor: data.nextCursor ?? null,
+  };
 }
 
 export async function apiCancelOrder(orderId: string) {

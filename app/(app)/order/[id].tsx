@@ -7,7 +7,7 @@ import { PageCanvas } from '@/src/components/organisms';
 import { Button } from '@/src/components/atoms/Button';
 import { Field } from '@/src/components/molecules';
 import { showAlert } from '@/src/lib/alert';
-import { formatNaira } from '@/src/lib/money';
+import { formatNaira, newUuid } from '@/src/lib/money';
 import { useAppStore } from '@/src/store/appStore';
 import { colors, spacing, typography } from '@/src/theme';
 
@@ -19,6 +19,8 @@ export default function OrderDetailScreen() {
   const cancelOrder = useAppStore((s) => s.cancelOrder);
   const [payAmount, setPayAmount] = useState('');
   const [showPay, setShowPay] = useState(false);
+  const [payBusy, setPayBusy] = useState(false);
+  const [attemptPaymentId, setAttemptPaymentId] = useState<string | null>(null);
 
   const order = useMemo(() => orders.find((o) => o.id === id), [orders, id]);
   const payments = useMemo(
@@ -38,15 +40,24 @@ export default function OrderDetailScreen() {
   const cancelled = order.orderStatus === 'cancelled';
 
   async function onPay() {
+    if (payBusy) return;
     const amount = Number(payAmount);
-    const result = await recordPayment(order!.id, amount, 'cash');
-    if (!result.ok) {
-      showAlert('Cannot record payment', result.reason);
-      return;
+    const paymentId = attemptPaymentId || newUuid();
+    setAttemptPaymentId(paymentId);
+    setPayBusy(true);
+    try {
+      const result = await recordPayment(order!.id, amount, 'cash', paymentId);
+      if (!result.ok) {
+        showAlert('Cannot record payment', result.reason);
+        return;
+      }
+      setPayAmount('');
+      setShowPay(false);
+      setAttemptPaymentId(null);
+      showAlert('Payment recorded', `${formatNaira(amount)} added to this order.`);
+    } finally {
+      setPayBusy(false);
     }
-    setPayAmount('');
-    setShowPay(false);
-    showAlert('Payment recorded', `${formatNaira(amount)} added to this order.`);
   }
 
   function onCancel() {
@@ -144,8 +155,16 @@ export default function OrderDetailScreen() {
               placeholder={String(order.balance)}
             />
             <View style={{ gap: spacing.sm, marginTop: spacing.sm }}>
-              <Button title="Save payment" onPress={onPay} />
-              <Button title="Cancel" variant="ghost" onPress={() => setShowPay(false)} />
+              <Button title={payBusy ? 'Saving…' : 'Save payment'} onPress={onPay} disabled={payBusy} />
+              <Button
+                title="Cancel"
+                variant="ghost"
+                onPress={() => {
+                  if (payBusy) return;
+                  setShowPay(false);
+                  setAttemptPaymentId(null);
+                }}
+              />
             </View>
           </Panel>
         ) : (

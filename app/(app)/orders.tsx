@@ -26,8 +26,11 @@ type PayFilter = 'all' | 'paid' | 'unpaid' | 'partial';
 export default function OrdersScreen() {
   const orders = useAppStore((s) => s.orders);
   const syncFromApi = useAppStore((s) => s.syncFromApi);
+  const loadOlderOrders = useAppStore((s) => s.loadOlderOrders);
+  const ordersNextCursor = useAppStore((s) => s.ordersNextCursor);
   const [q, setQ] = useState('');
   const [pay, setPay] = useState<PayFilter>('all');
+  const [loadingOlder, setLoadingOlder] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
@@ -36,6 +39,16 @@ export default function OrdersScreen() {
       void syncFromApi({ mode: 'delta' }).catch(() => {});
     }, [syncFromApi]),
   );
+
+  async function onLoadOlder() {
+    if (loadingOlder) return;
+    setLoadingOlder(true);
+    try {
+      await loadOlderOrders();
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
 
   const filtered = useMemo(() => {
     return orders.filter((o) => {
@@ -146,6 +159,17 @@ export default function OrdersScreen() {
           </Panel>
         </Enter>
       )}
+
+      {isApiEnabled() && ordersNextCursor ? (
+        <View style={{ marginTop: spacing.md }}>
+          <Button
+            title={loadingOlder ? 'Loading…' : 'Load older orders'}
+            variant="outline"
+            onPress={() => void onLoadOlder()}
+            disabled={loadingOlder}
+          />
+        </View>
+      ) : null}
     </PageCanvas>
   );
 }
