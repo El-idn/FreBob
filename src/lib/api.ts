@@ -436,6 +436,7 @@ export async function apiFetchBusinessBundle(opts?: { since?: string }): Promise
       name: c.name,
       phone: c.phone,
       balanceOwed: Number(c.balanceOwed),
+      createdAt: c.createdAt,
     })),
     orders: (data.orders ?? []).map(mapApiOrder),
     memories: (data.memories ?? []).map((m) => ({
@@ -497,6 +498,14 @@ export async function apiRecordPayment(
   });
 }
 
+function pageQuery(opts?: { before?: string; beforeId?: string; limit?: number }) {
+  const params = new URLSearchParams();
+  if (opts?.before) params.set('before', opts.before);
+  if (opts?.beforeId) params.set('beforeId', opts.beforeId);
+  if (opts?.limit) params.set('limit', String(opts.limit));
+  return params.toString() ? `?${params}` : '';
+}
+
 export async function apiFetchOrdersPage(opts?: {
   before?: string;
   beforeId?: string;
@@ -506,17 +515,68 @@ export async function apiFetchOrdersPage(opts?: {
   nextCursor: { before: string; beforeId: string } | null;
 }> {
   const bid = resolveBusinessId();
-  const params = new URLSearchParams();
-  if (opts?.before) params.set('before', opts.before);
-  if (opts?.beforeId) params.set('beforeId', opts.beforeId);
-  if (opts?.limit) params.set('limit', String(opts.limit));
-  const qs = params.toString() ? `?${params}` : '';
   const data = await apiFetch<{
     orders: ApiOrder[];
     nextCursor?: { before: string; beforeId: string } | null;
-  }>(`/businesses/${bid}/orders${qs}`);
+  }>(`/businesses/${bid}/orders${pageQuery(opts)}`);
   return {
     orders: (data.orders ?? []).map(mapApiOrder),
+    nextCursor: data.nextCursor ?? null,
+  };
+}
+
+export async function apiFetchCustomersPage(opts?: {
+  before?: string;
+  beforeId?: string;
+  limit?: number;
+}): Promise<{
+  customers: Customer[];
+  nextCursor: { before: string; beforeId: string } | null;
+}> {
+  const bid = resolveBusinessId();
+  const data = await apiFetch<{
+    customers: ApiCustomer[];
+    nextCursor?: { before: string; beforeId: string } | null;
+  }>(`/businesses/${bid}/customers${pageQuery(opts)}`);
+  return {
+    customers: (data.customers ?? []).map((c) => ({
+      id: c.id,
+      name: c.name,
+      phone: c.phone,
+      balanceOwed: Number(c.balanceOwed),
+      createdAt: c.createdAt,
+    })),
+    nextCursor: data.nextCursor ?? null,
+  };
+}
+
+export async function apiFetchPaymentsPage(opts?: {
+  before?: string;
+  beforeId?: string;
+  limit?: number;
+}): Promise<{
+  payments: Payment[];
+  nextCursor: { before: string; beforeId: string } | null;
+}> {
+  const bid = resolveBusinessId();
+  const data = await apiFetch<{
+    payments: Array<{
+      id: string;
+      orderId: string;
+      amount: number;
+      method: Payment['method'];
+      createdAt: string;
+    }>;
+    nextCursor?: { before: string; beforeId: string } | null;
+  }>(`/businesses/${bid}/payments${pageQuery(opts)}`);
+  return {
+    payments: (data.payments ?? []).map((p) => ({
+      id: p.id,
+      orderId: p.orderId,
+      amount: Number(p.amount),
+      method: p.method,
+      createdAt: p.createdAt,
+    })),
     nextCursor: data.nextCursor ?? null,
   };
 }

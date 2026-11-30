@@ -1,19 +1,19 @@
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Enter, EnterFade, EnterUp, InitialAvatar, SectionLabel, StatusBadge } from '@/src/components/atoms';
 import {
   DashEmptyState,
   GradientMetricHero,
   ListRow,
-  Panel,
   PeriodTabs,
   ScreenActionHeader,
   SearchField,
 } from '@/src/components/molecules';
 import { PageCanvas } from '@/src/components/organisms';
 import { Button } from '@/src/components/atoms/Button';
+import { isApiEnabled } from '@/src/lib/api';
 import { formatNaira } from '@/src/lib/money';
 import { useAppStore } from '@/src/store/appStore';
 import { colors, radii, spacing } from '@/src/theme';
@@ -24,9 +24,12 @@ type Sort = 'name' | 'balance';
 export default function CustomersScreen() {
   const customers = useAppStore((s) => s.customers);
   const orders = useAppStore((s) => s.orders);
+  const loadOlderCustomers = useAppStore((s) => s.loadOlderCustomers);
+  const customersNextCursor = useAppStore((s) => s.customersNextCursor);
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [sort, setSort] = useState<Sort>('balance');
+  const [loadingOlder, setLoadingOlder] = useState(false);
 
   const filtered = useMemo(() => {
     let list = customers.filter(
@@ -47,8 +50,18 @@ export default function CustomersScreen() {
   const owing = customers.filter((c) => c.balanceOwed > 0);
   const settled = customers.filter((c) => c.balanceOwed <= 0).length;
 
-  return (
-    <PageCanvas>
+  async function onLoadOlder() {
+    if (loadingOlder) return;
+    setLoadingOlder(true);
+    try {
+      await loadOlderCustomers();
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
+
+  const listHeader = (
+    <View style={styles.headerBlock}>
       <EnterFade>
         <ScreenActionHeader
           eyebrow="Customers"
@@ -128,52 +141,83 @@ export default function CustomersScreen() {
       </View>
 
       <SectionLabel>Directory</SectionLabel>
+    </View>
+  );
 
-      {filtered.length === 0 ? (
-        <DashEmptyState
-          title="No customers"
-          description="Approve an extraction to create one."
-          icon="people-outline"
-          action={<Button title="Add record" onPress={() => router.push('/(app)/add-record')} />}
-        />
-      ) : (
-        <Enter delay={180}>
-          <Panel padded={false} style={styles.listPanel}>
-            {filtered.map((c, i) => {
-              const count = orders.filter((o) => o.customerId === c.id).length;
-              return (
-                <ListRow
-                  key={c.id}
-                  title={c.name}
-                  subtitle={`${c.phone ?? 'No phone'} · ${count} order${count === 1 ? '' : 's'}`}
-                  left={<InitialAvatar name={c.name} accent={c.balanceOwed > 0} />}
-                  right={
-                    <View style={styles.rowRight}>
-                      {c.balanceOwed > 0 ? (
-                        <>
-                          <Text style={styles.owingAmount}>{formatNaira(c.balanceOwed)}</Text>
-                          <StatusBadge tone="warning">Owes</StatusBadge>
-                        </>
-                      ) : (
-                        <StatusBadge tone="success">Settled</StatusBadge>
-                      )}
-                    </View>
-                  }
-                  onPress={() =>
-                    router.push({ pathname: '/(app)/customers/[id]', params: { id: c.id } })
-                  }
-                  last={i === filtered.length - 1}
-                />
-              );
-            })}
-          </Panel>
-        </Enter>
-      )}
+  return (
+    <PageCanvas scroll={false}>
+      <FlatList
+        style={styles.list}
+        data={filtered}
+        keyExtractor={(c) => c.id}
+        ListHeaderComponent={listHeader}
+        ListFooterComponent={
+          isApiEnabled() && customersNextCursor ? (
+            <View style={styles.footer}>
+              <Button
+                title={loadingOlder ? 'Loading…' : 'Load older customers'}
+                variant="outline"
+                onPress={() => void onLoadOlder()}
+                disabled={loadingOlder}
+              />
+            </View>
+          ) : null
+        }
+        ListEmptyComponent={
+          <DashEmptyState
+            title="No customers"
+            description="Approve an extraction to create one."
+            icon="people-outline"
+            action={<Button title="Add record" onPress={() => router.push('/(app)/add-record')} />}
+          />
+        }
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        renderItem={({ item: c, index }) => {
+          const count = orders.filter((o) => o.customerId === c.id).length;
+          const isFirst = index === 0;
+          const isLast = index === filtered.length - 1;
+          return (
+            <View
+              style={[
+                styles.rowShell,
+                isFirst && styles.rowShellFirst,
+                isLast && styles.rowShellLast,
+              ]}>
+              <ListRow
+                title={c.name}
+                subtitle={`${c.phone ?? 'No phone'} · ${count} order${count === 1 ? '' : 's'}`}
+                left={<InitialAvatar name={c.name} accent={c.balanceOwed > 0} />}
+                right={
+                  <View style={styles.rowRight}>
+                    {c.balanceOwed > 0 ? (
+                      <>
+                        <Text style={styles.owingAmount}>{formatNaira(c.balanceOwed)}</Text>
+                        <StatusBadge tone="warning">Owes</StatusBadge>
+                      </>
+                    ) : (
+                      <StatusBadge tone="success">Settled</StatusBadge>
+                    )}
+                  </View>
+                }
+                onPress={() =>
+                  router.push({ pathname: '/(app)/customers/[id]', params: { id: c.id } })
+                }
+                last={isLast}
+              />
+            </View>
+          );
+        }}
+      />
     </PageCanvas>
   );
 }
 
 const styles = StyleSheet.create({
+  list: { flex: 1, width: '100%' },
+  content: { flexGrow: 1, paddingBottom: spacing.lg },
+  headerBlock: { gap: spacing.md, marginBottom: spacing.sm },
   owingChip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -249,7 +293,27 @@ const styles = StyleSheet.create({
   },
   sortTxt: { fontSize: 12, fontWeight: '600', color: colors.textMuted },
   sortTxtOn: { color: colors.primary, fontWeight: '700' },
-  listPanel: { paddingHorizontal: spacing.md },
+  rowShell: {
+    backgroundColor: colors.surface,
+    paddingHorizontal: spacing.md,
+    borderLeftWidth: 1.5,
+    borderRightWidth: 1.5,
+    borderColor: 'rgba(75, 31, 166, 0.14)',
+  },
+  rowShellFirst: {
+    borderTopWidth: 1.5,
+    borderTopLeftRadius: radii.lg,
+    borderTopRightRadius: radii.lg,
+    overflow: 'hidden',
+  },
+  rowShellLast: {
+    borderBottomWidth: 1.5,
+    borderBottomLeftRadius: radii.lg,
+    borderBottomRightRadius: radii.lg,
+    overflow: 'hidden',
+    marginBottom: spacing.sm,
+  },
   rowRight: { alignItems: 'flex-end', gap: 6 },
   owingAmount: { fontSize: 13, fontWeight: '700', color: colors.accentDark },
+  footer: { marginTop: spacing.md, marginBottom: spacing.sm },
 });

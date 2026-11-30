@@ -1,6 +1,6 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { FlatList, StyleSheet, Text, View } from 'react-native';
 import { Enter, EnterFade, EnterUp, InitialAvatar, SectionLabel, StatusBadge } from '@/src/components/atoms';
 import {
   DashEmptyState,
@@ -8,7 +8,6 @@ import {
   HeroPill,
   HeroPillRow,
   ListRow,
-  Panel,
   PeriodTabs,
   ScreenActionHeader,
   SearchField,
@@ -19,7 +18,7 @@ import { isApiEnabled } from '@/src/lib/api';
 import { formatNaira } from '@/src/lib/money';
 import { shouldRunFocusSync } from '@/src/lib/syncCooldown';
 import { useAppStore } from '@/src/store/appStore';
-import { colors, spacing, typography } from '@/src/theme';
+import { colors, radii, spacing, typography } from '@/src/theme';
 
 type PayFilter = 'all' | 'paid' | 'unpaid' | 'partial';
 
@@ -67,11 +66,12 @@ export default function OrdersScreen() {
 
   const outstanding = orders.reduce((s, o) => s + o.balance, 0);
   const paidTotal = orders.reduce((s, o) => s + o.amountPaid, 0);
-  const unpaidCount = orders.filter((o) => o.paymentStatus !== 'paid' && o.orderStatus !== 'cancelled')
-    .length;
+  const unpaidCount = orders.filter(
+    (o) => o.paymentStatus !== 'paid' && o.orderStatus !== 'cancelled',
+  ).length;
 
-  return (
-    <PageCanvas>
+  const listHeader = (
+    <View style={styles.headerBlock}>
       <EnterFade>
         <ScreenActionHeader
           eyebrow="Orders"
@@ -116,67 +116,107 @@ export default function OrdersScreen() {
         }>
         Order list
       </SectionLabel>
+    </View>
+  );
 
-      {filtered.length === 0 ? (
-        <DashEmptyState
-          title="No orders yet"
-          description="Capture a conversation and approve it to create an order."
-          icon="cart-outline"
-          action={<Button title="Add record" onPress={() => router.push('/(app)/add-record')} />}
-        />
-      ) : (
-        <Enter delay={180}>
-          <Panel padded={false} style={styles.listPanel}>
-            {filtered.map((o, i) => {
-              const product = o.items[0]?.productName ?? 'Items';
-              return (
-                <ListRow
-                  key={o.id}
-                  title={o.customerName}
-                  subtitle={`${product} · ${o.source}`}
-                  left={<InitialAvatar name={o.customerName} />}
-                  right={
-                    <View style={styles.rowRight}>
-                      <Text
-                        style={[
-                          styles.amount,
-                          o.balance > 0 ? { color: colors.accentDark } : { color: colors.success },
-                        ]}>
-                        {o.balance > 0 ? formatNaira(o.balance) : formatNaira(o.total)}
-                      </Text>
-                      <StatusBadge tone={o.paymentStatus === 'paid' ? 'success' : 'warning'}>
-                        {o.paymentStatus.replace('_', ' ')}
-                      </StatusBadge>
-                    </View>
-                  }
-                  onPress={() =>
-                    router.push({ pathname: '/(app)/order/[id]', params: { id: o.id } })
-                  }
-                  last={i === filtered.length - 1}
-                />
-              );
-            })}
-          </Panel>
-        </Enter>
-      )}
-
-      {isApiEnabled() && ordersNextCursor ? (
-        <View style={{ marginTop: spacing.md }}>
-          <Button
-            title={loadingOlder ? 'Loading…' : 'Load older orders'}
-            variant="outline"
-            onPress={() => void onLoadOlder()}
-            disabled={loadingOlder}
+  return (
+    <PageCanvas scroll={false}>
+      <FlatList
+        style={styles.list}
+        data={filtered}
+        keyExtractor={(o) => o.id}
+        ListHeaderComponent={listHeader}
+        ListFooterComponent={
+          isApiEnabled() && ordersNextCursor ? (
+            <View style={styles.footer}>
+              <Button
+                title={loadingOlder ? 'Loading…' : 'Load older orders'}
+                variant="outline"
+                onPress={() => void onLoadOlder()}
+                disabled={loadingOlder}
+              />
+            </View>
+          ) : null
+        }
+        ListEmptyComponent={
+          <DashEmptyState
+            title="No orders yet"
+            description="Capture a conversation and approve it to create an order."
+            icon="cart-outline"
+            action={<Button title="Add record" onPress={() => router.push('/(app)/add-record')} />}
           />
-        </View>
-      ) : null}
+        }
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        renderItem={({ item: o, index }) => {
+          const product = o.items[0]?.productName ?? 'Items';
+          const isFirst = index === 0;
+          const isLast = index === filtered.length - 1;
+          return (
+            <View
+              style={[
+                styles.rowShell,
+                isFirst && styles.rowShellFirst,
+                isLast && styles.rowShellLast,
+              ]}>
+              <ListRow
+                title={o.customerName}
+                subtitle={`${product} · ${o.source}`}
+                left={<InitialAvatar name={o.customerName} />}
+                right={
+                  <View style={styles.rowRight}>
+                    <Text
+                      style={[
+                        styles.amount,
+                        o.balance > 0 ? { color: colors.accentDark } : { color: colors.success },
+                      ]}>
+                      {o.balance > 0 ? formatNaira(o.balance) : formatNaira(o.total)}
+                    </Text>
+                    <StatusBadge tone={o.paymentStatus === 'paid' ? 'success' : 'warning'}>
+                      {o.paymentStatus.replace('_', ' ')}
+                    </StatusBadge>
+                  </View>
+                }
+                onPress={() =>
+                  router.push({ pathname: '/(app)/order/[id]', params: { id: o.id } })
+                }
+                last={isLast}
+              />
+            </View>
+          );
+        }}
+      />
     </PageCanvas>
   );
 }
 
 const styles = StyleSheet.create({
+  list: { flex: 1, width: '100%' },
+  content: { flexGrow: 1, paddingBottom: spacing.lg },
+  headerBlock: { gap: spacing.md, marginBottom: spacing.sm },
   count: { ...typography.caption, color: colors.textMuted, fontWeight: '600' },
-  listPanel: { paddingHorizontal: spacing.md },
+  rowShell: {
+    backgroundColor: colors.surface,
+    paddingHorizontal: spacing.md,
+    borderLeftWidth: 1.5,
+    borderRightWidth: 1.5,
+    borderColor: 'rgba(75, 31, 166, 0.14)',
+  },
+  rowShellFirst: {
+    borderTopWidth: 1.5,
+    borderTopLeftRadius: radii.lg,
+    borderTopRightRadius: radii.lg,
+    overflow: 'hidden',
+  },
+  rowShellLast: {
+    borderBottomWidth: 1.5,
+    borderBottomLeftRadius: radii.lg,
+    borderBottomRightRadius: radii.lg,
+    overflow: 'hidden',
+    marginBottom: spacing.sm,
+  },
   rowRight: { alignItems: 'flex-end', gap: 6 },
   amount: { fontSize: 13, fontWeight: '700' },
+  footer: { marginTop: spacing.md, marginBottom: spacing.sm },
 });

@@ -3,7 +3,7 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 import { getDemoMemoriesForCategory } from '@/src/data/demoUi';
 import { DEMO_BUSINESS, DEMO_USER, getSeedForCategory } from '@/src/data/seed';
 import { TOUR_STEP_COUNT } from '@/src/data/tour';
-import { apiAddProduct, apiApprove, apiCancelOrder, apiCreateBusiness, apiFetchBusinessBundle, apiFetchOrdersPage, apiRecordPayment, apiReject, apiUpdateBusiness, apiUpdateProductStock, bindApiSession, isApiEnabled } from '@/src/lib/api';
+import { apiAddProduct, apiApprove, apiCancelOrder, apiCreateBusiness, apiFetchBusinessBundle, apiFetchCustomersPage, apiFetchOrdersPage, apiFetchPaymentsPage, apiRecordPayment, apiReject, apiUpdateBusiness, apiUpdateProductStock, bindApiSession, isApiEnabled } from '@/src/lib/api';
 import { getAccessToken, signOutRemote } from '@/src/lib/auth';
 import { isToday, newUuid, uid } from '@/src/lib/money';
 import { findLocalProductMatch } from '@/src/lib/productMatch';
@@ -28,7 +28,12 @@ import {
   type PendingOnboardingDraft,
 } from './authSlice';
 import { bindChatSession, useChatStore } from './chatStore';
-import { mergeOrdersKeepingHistory, opsPartialize, upsertById } from './opsSlice';
+import {
+  cursorFromOldest,
+  mergeDatedKeepingHistory,
+  opsPartialize,
+  upsertById,
+} from './opsSlice';
 import { persistStorage } from './persistStorage';
 import {
   buildDerivedNotifications,
@@ -106,8 +111,12 @@ type SessionState = {
   rejectPendingAsync: () => Promise<void>;
   lastSyncAt: string | null;
   ordersNextCursor: { before: string; beforeId: string } | null;
+  customersNextCursor: { before: string; beforeId: string } | null;
+  paymentsNextCursor: { before: string; beforeId: string } | null;
   syncFromApi: (opts?: { mode?: 'full' | 'delta' }) => Promise<void>;
   loadOlderOrders: () => Promise<{ ok: true; added: number } | { ok: false; reason: string }>;
+  loadOlderCustomers: () => Promise<{ ok: true; added: number } | { ok: false; reason: string }>;
+  loadOlderPayments: () => Promise<{ ok: true; added: number } | { ok: false; reason: string }>;
   recordPayment: (
     orderId: string,
     amount: number,
@@ -199,6 +208,8 @@ export const useAppStore = create<SessionState>()(
       ...authInitialState,
       lastSyncAt: null,
       ordersNextCursor: null,
+      customersNextCursor: null,
+      paymentsNextCursor: null,
       ...emptyOperationalState(),
             // chat reset via useChatStore below
 
@@ -229,6 +240,10 @@ export const useAppStore = create<SessionState>()(
             user,
             business,
             ...emptyOperationalState(),
+            ordersNextCursor: null,
+            customersNextCursor: null,
+            paymentsNextCursor: null,
+            lastSyncAt: null,
           });
           useChatStore.getState().resetChat('empty');
           return;
@@ -240,6 +255,10 @@ export const useAppStore = create<SessionState>()(
           user,
           business: null,
           ...emptyOperationalState(),
+          ordersNextCursor: null,
+          customersNextCursor: null,
+          paymentsNextCursor: null,
+          lastSyncAt: null,
         });
         useChatStore.getState().resetChat('empty');
       },
@@ -832,27 +851,41 @@ export const useAppStore = create<SessionState>()(
           since ? { since } : undefined,
         );
 
-        const nextOrders = mergeOrdersKeepingHistory(
+        const nextOrders = mergeDatedKeepingHistory(
           state.orders,
           bundle.orders ?? [],
           bundle.delta,
         );
+        const customersWithDates = (bundle.customers ?? []).map((c) => ({
+          ...c,
+          createdAt: c.createdAt ?? new Date(0).toISOString(),
+        }));
+        const existingCustomersDated = state.customers.map((c) => ({
+          ...c,
+          createdAt: c.createdAt ?? new Date(0).toISOString(),
+        }));
+        const nextCustomers = mergeDatedKeepingHistory(
+          existingCustomersDated,
+          customersWithDates,
+          bundle.delta,
+        );
+        const nextPayments = mergeDatedKeepingHistory(
+          state.payments,
+          bundle.payments ?? [],
+          bundle.delta,
+        );
         set({
           products: upsertById(state.products, bundle.products ?? []),
-          customers: upsertById(state.customers, bundle.customers ?? []),
+          customers: nextCustomers,
           orders: nextOrders,
           memories: upsertById(state.memories, bundle.memories ?? []),
           conversations: upsertById(state.conversations, bundle.conversations ?? []),
-          payments: upsertById(state.payments, bundle.payments ?? []),
+          payments: nextPayments,
           inventoryEvents: upsertById(state.inventoryEvents, bundle.inventoryEvents ?? []),
           lastSyncAt: bundle.syncedAt,
-          ordersNextCursor:
-            nextOrders.length > 0
-              ? {
-                  before: nextOrders[nextOrders.length - 1]!.createdAt,
-                  beforeId: nextOrders[nextOrders.length - 1]!.id,
-                }
-              : null,
+          ordersNextCursor: cursorFromOldest(nextOrders),
+          customersNextCursor: cursorFromOldest(nextCustomers),
+          paymentsNextCursor: cursorFromOldest(nextPayments),
         });
         syncNotifications(set, get);
       },
@@ -886,6 +919,70 @@ export const useAppStore = create<SessionState>()(
           return {
             ok: false,
             reason: err instanceof Error ? err.message : 'Could not load older orders',
+          };
+        }
+      },
+
+      loadOlderCustomers: async () => {
+        if (!isApiEnabled()) {
+          return { ok: false, reason: 'API not configured' };
+        }
+        const state = get();
+        const cursor = state.customersNextCursor;
+        if (!cursor) {
+          return { ok: false, reason: 'No older customers cursor' };
+        }
+        try {
+          const page = await apiFetchCustomersPage({
+            before: cursor.before,
+            beforeId: cursor.beforeId,
+            limit: 50,
+          });
+          const existingIds = new Set(state.customers.map((c) => c.id));
+          const added = page.customers.filter((c) => !existingIds.has(c.id));
+          const next = [...state.customers, ...added];
+          set({
+            customers: next,
+            customersNextCursor: page.nextCursor,
+          });
+          return { ok: true, added: added.length };
+        } catch (err) {
+          return {
+            ok: false,
+            reason: err instanceof Error ? err.message : 'Could not load older customers',
+          };
+        }
+      },
+
+      loadOlderPayments: async () => {
+        if (!isApiEnabled()) {
+          return { ok: false, reason: 'API not configured' };
+        }
+        const state = get();
+        const cursor = state.paymentsNextCursor;
+        if (!cursor) {
+          return { ok: false, reason: 'No older payments cursor' };
+        }
+        try {
+          const page = await apiFetchPaymentsPage({
+            before: cursor.before,
+            beforeId: cursor.beforeId,
+            limit: 50,
+          });
+          const existingIds = new Set(state.payments.map((p) => p.id));
+          const added = page.payments.filter((p) => !existingIds.has(p.id));
+          const next = [...state.payments, ...added].sort((a, b) =>
+            b.createdAt.localeCompare(a.createdAt),
+          );
+          set({
+            payments: next,
+            paymentsNextCursor: page.nextCursor,
+          });
+          return { ok: true, added: added.length };
+        } catch (err) {
+          return {
+            ok: false,
+            reason: err instanceof Error ? err.message : 'Could not load older payments',
           };
         }
       },

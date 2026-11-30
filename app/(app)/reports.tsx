@@ -42,9 +42,12 @@ export default function ReportsScreen() {
   const products = useAppStore((s) => s.products);
   const payments = useAppStore((s) => s.payments);
   const syncFromApi = useAppStore((s) => s.syncFromApi);
+  const loadOlderPayments = useAppStore((s) => s.loadOlderPayments);
+  const paymentsNextCursor = useAppStore((s) => s.paymentsNextCursor);
   const [tab, setTab] = useState<Tab>('overview');
   const [period, setPeriod] = useState<Period>('week');
   const [exporting, setExporting] = useState(false);
+  const [loadingOlderPayments, setLoadingOlderPayments] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
@@ -195,20 +198,36 @@ export default function ReportsScreen() {
                 description="Payments appear here after you approve a capture."
               />
             ) : (
-              <Panel padded={false}>
-                <View style={styles.panelHead}>
-                  <SectionLabel>Recent payments</SectionLabel>
-                </View>
-                {payments.slice(0, 8).map((p, i) => (
-                  <ListRow
-                    key={p.id}
-                    title={formatNaira(p.amount)}
-                    subtitle={`${p.method} · ${new Date(p.createdAt).toLocaleString()}`}
-                    left={<RowBullet />}
-                    last={i === Math.min(payments.length, 8) - 1}
+              <>
+                <Panel padded={false}>
+                  <View style={styles.panelHead}>
+                    <SectionLabel>Recent payments</SectionLabel>
+                  </View>
+                  {payments.slice(0, 40).map((p, i) => (
+                    <ListRow
+                      key={p.id}
+                      title={formatNaira(p.amount)}
+                      subtitle={`${p.method} · ${new Date(p.createdAt).toLocaleString()}`}
+                      left={<RowBullet />}
+                      last={i === Math.min(payments.length, 40) - 1}
+                    />
+                  ))}
+                </Panel>
+                {isApiEnabled() && paymentsNextCursor ? (
+                  <Button
+                    title={loadingOlderPayments ? 'Loading…' : 'Load older payments'}
+                    variant="outline"
+                    disabled={loadingOlderPayments}
+                    onPress={() => {
+                      if (loadingOlderPayments) return;
+                      setLoadingOlderPayments(true);
+                      void loadOlderPayments()
+                        .catch(() => {})
+                        .finally(() => setLoadingOlderPayments(false));
+                    }}
                   />
-                ))}
-              </Panel>
+                ) : null}
+              </>
             ))}
 
           {tab === 'orders' &&

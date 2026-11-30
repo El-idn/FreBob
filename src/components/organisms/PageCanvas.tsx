@@ -29,6 +29,7 @@ export function PageCanvas({
     <View
       style={[
         styles.canvasInner,
+        !scroll && styles.canvasInnerFill,
         pad,
         {
           maxWidth: MAX_CONTENT_WIDTH,
@@ -70,6 +71,7 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   scrollContent: { flexGrow: 1, alignItems: 'center' },
   canvasInner: { gap: spacing.md, alignSelf: 'center' },
+  canvasInnerFill: { flex: 1, gap: 0 },
   atmosphere: {
     ...StyleSheet.absoluteFill,
     overflow: 'hidden',

@@ -8,6 +8,8 @@ import type {
   Product,
 } from '@/src/types';
 
+export type Cursor = { before: string; beforeId: string };
+
 export type OpsSliceState = {
   products: Product[];
   customers: Customer[];
@@ -17,7 +19,9 @@ export type OpsSliceState = {
   memories: MemoryNote[];
   conversations: ApprovedConversation[];
   lastSyncAt: string | null;
-  ordersNextCursor: { before: string; beforeId: string } | null;
+  ordersNextCursor: Cursor | null;
+  customersNextCursor: Cursor | null;
+  paymentsNextCursor: Cursor | null;
 };
 
 export function upsertById<T extends { id: string }>(existing: T[], incoming: T[]): T[] {
@@ -27,15 +31,16 @@ export function upsertById<T extends { id: string }>(existing: T[], incoming: T[
   return Array.from(map.values());
 }
 
+type Dated = { id: string; createdAt: string };
+
 /**
- * Full sync: merge incoming by id and keep local orders older than the
- * newest bundle window so capped lists do not wipe history.
+ * Full sync: merge by id and keep local rows older than the bundle window.
  */
-export function mergeOrdersKeepingHistory(
-  existing: Order[],
-  incoming: Order[],
+export function mergeDatedKeepingHistory<T extends Dated>(
+  existing: T[],
+  incoming: T[],
   isDelta: boolean,
-): Order[] {
+): T[] {
   if (isDelta) return upsertById(existing, incoming);
   const merged = upsertById(existing, incoming);
   if (!incoming.length) return existing;
@@ -43,12 +48,30 @@ export function mergeOrdersKeepingHistory(
     a.createdAt.localeCompare(b.createdAt),
   )[0]!;
   const keptOlder = existing.filter(
-    (o) =>
-      !incoming.some((i) => i.id === o.id) &&
-      (o.createdAt < oldestIncoming.createdAt ||
-        (o.createdAt === oldestIncoming.createdAt && o.id < oldestIncoming.id)),
+    (row) =>
+      !incoming.some((i) => i.id === row.id) &&
+      (row.createdAt < oldestIncoming.createdAt ||
+        (row.createdAt === oldestIncoming.createdAt && row.id < oldestIncoming.id)),
   );
   return [...merged, ...keptOlder].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+/** @deprecated use mergeDatedKeepingHistory */
+export function mergeOrdersKeepingHistory(
+  existing: Order[],
+  incoming: Order[],
+  isDelta: boolean,
+): Order[] {
+  return mergeDatedKeepingHistory(existing, incoming, isDelta);
+}
+
+export function cursorFromOldest(rows: Dated[]): Cursor | null {
+  if (!rows.length) return null;
+  const oldest = [...rows].sort((a, b) => {
+    const c = a.createdAt.localeCompare(b.createdAt);
+    return c !== 0 ? c : a.id.localeCompare(b.id);
+  })[0]!;
+  return { before: oldest.createdAt, beforeId: oldest.id };
 }
 
 export function opsPartialize(state: OpsSliceState) {
