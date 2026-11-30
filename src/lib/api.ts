@@ -377,7 +377,7 @@ type ApiMemory = {
   createdAt: string;
 };
 
-export async function apiFetchBusinessBundle(): Promise<{
+export async function apiFetchBusinessBundle(opts?: { since?: string }): Promise<{
   products: Product[];
   customers: Customer[];
   orders: Order[];
@@ -385,8 +385,11 @@ export async function apiFetchBusinessBundle(): Promise<{
   conversations: ApprovedConversation[];
   payments: Payment[];
   inventoryEvents: InventoryEvent[];
+  syncedAt: string;
+  delta: boolean;
 }> {
   const bid = resolveBusinessId();
+  const qs = opts?.since ? `?since=${encodeURIComponent(opts.since)}` : '';
   const data = await apiFetch<{
     products: ApiProduct[];
     customers: ApiCustomer[];
@@ -414,7 +417,9 @@ export async function apiFetchBusinessBundle(): Promise<{
       orderId?: string;
       createdAt: string;
     }>;
-  }>(`/businesses/${bid}/bundle`);
+    syncedAt?: string;
+    delta?: boolean;
+  }>(`/businesses/${bid}/bundle${qs}`);
 
   return {
     products: (data.products ?? []).map((p) => ({
@@ -464,6 +469,8 @@ export async function apiFetchBusinessBundle(): Promise<{
       orderId: e.orderId,
       createdAt: e.createdAt,
     })),
+    syncedAt: data.syncedAt ?? new Date().toISOString(),
+    delta: Boolean(data.delta),
   };
 }
 

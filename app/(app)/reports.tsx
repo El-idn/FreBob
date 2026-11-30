@@ -9,6 +9,7 @@ import { isApiEnabled } from '@/src/lib/api';
 import { exportReportsCsv } from '@/src/lib/exportReportsCsv';
 import { formatNaira } from '@/src/lib/money';
 import { filterOrdersByPeriod, type ReportPeriod } from '@/src/lib/reportPeriod';
+import { shouldRunFocusSync } from '@/src/lib/syncCooldown';
 import { useAppStore } from '@/src/store/appStore';
 import { showAlert } from '@/src/lib/alert';
 import { colors, radii, spacing, typography } from '@/src/theme';
@@ -48,7 +49,8 @@ export default function ReportsScreen() {
   useFocusEffect(
     useCallback(() => {
       if (!isApiEnabled()) return;
-      void syncFromApi().catch(() => {});
+      if (!shouldRunFocusSync()) return;
+      void syncFromApi({ mode: 'delta' }).catch(() => {});
     }, [syncFromApi]),
   );
 

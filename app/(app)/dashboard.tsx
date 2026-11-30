@@ -17,6 +17,7 @@ import { PageCanvas } from '@/src/components/organisms';
 import { useBreakpoint } from '@/src/hooks/useBreakpoint';
 import { isApiEnabled } from '@/src/lib/api';
 import { formatNaira, isToday } from '@/src/lib/money';
+import { shouldRunFocusSync } from '@/src/lib/syncCooldown';
 import { useAppStore } from '@/src/store/appStore';
 import { colors, radii, spacing, typography } from '@/src/theme';
 
@@ -43,7 +44,8 @@ export default function DashboardScreen() {
   useFocusEffect(
     useCallback(() => {
       if (!isApiEnabled()) return;
-      void syncFromApi().catch(() => {
+      if (!shouldRunFocusSync()) return;
+      void syncFromApi({ mode: 'delta' }).catch(() => {
         /* keep local data if API unreachable */
       });
     }, [syncFromApi]),

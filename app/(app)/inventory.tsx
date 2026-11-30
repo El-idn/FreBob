@@ -19,6 +19,7 @@ import { Field } from '@/src/components/molecules';
 import { showAlert } from '@/src/lib/alert';
 import { isApiEnabled } from '@/src/lib/api';
 import { formatNaira } from '@/src/lib/money';
+import { shouldRunFocusSync } from '@/src/lib/syncCooldown';
 import { useAppStore } from '@/src/store/appStore';
 import type { Product } from '@/src/types';
 import { colors, radii, spacing, typography } from '@/src/theme';
@@ -48,7 +49,8 @@ export default function InventoryScreen() {
   useFocusEffect(
     useCallback(() => {
       if (!isApiEnabled()) return;
-      void syncFromApi().catch(() => {});
+      if (!shouldRunFocusSync()) return;
+      void syncFromApi({ mode: 'delta' }).catch(() => {});
     }, [syncFromApi]),
   );
 

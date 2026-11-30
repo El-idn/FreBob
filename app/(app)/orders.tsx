@@ -17,6 +17,7 @@ import { PageCanvas } from '@/src/components/organisms';
 import { Button } from '@/src/components/atoms/Button';
 import { isApiEnabled } from '@/src/lib/api';
 import { formatNaira } from '@/src/lib/money';
+import { shouldRunFocusSync } from '@/src/lib/syncCooldown';
 import { useAppStore } from '@/src/store/appStore';
 import { colors, spacing, typography } from '@/src/theme';
 
@@ -31,7 +32,8 @@ export default function OrdersScreen() {
   useFocusEffect(
     useCallback(() => {
       if (!isApiEnabled()) return;
-      void syncFromApi().catch(() => {});
+      if (!shouldRunFocusSync()) return;
+      void syncFromApi({ mode: 'delta' }).catch(() => {});
     }, [syncFromApi]),
   );
 

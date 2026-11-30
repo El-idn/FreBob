@@ -106,7 +106,8 @@ type SessionState = {
   commitPending: () => Promise<{ ok: true; orderId: string } | { ok: false; reason: string }>;
   rejectPending: () => void;
   rejectPendingAsync: () => Promise<void>;
-  syncFromApi: () => Promise<void>;
+  lastSyncAt: string | null;
+  syncFromApi: (opts?: { mode?: 'full' | 'delta' }) => Promise<void>;
   recordPayment: (
     orderId: string,
     amount: number,
@@ -203,6 +204,7 @@ export const useAppStore = create<SessionState>()(
       business: null,
       language: 'en',
       pendingOnboardingDraft: null,
+      lastSyncAt: null,
       ...emptyOperationalState(),
             // chat reset via useChatStore below
 
@@ -825,17 +827,34 @@ export const useAppStore = create<SessionState>()(
         get().rejectPending();
       },
 
-      syncFromApi: async () => {
+      syncFromApi: async (opts) => {
         if (!isApiEnabled()) return;
-        const bundle = await apiFetchBusinessBundle();
+        const state = get();
+        const mode =
+          opts?.mode ??
+          (state.lastSyncAt ? 'delta' : 'full');
+        const since = mode === 'delta' ? state.lastSyncAt ?? undefined : undefined;
+        const bundle = await apiFetchBusinessBundle(
+          since ? { since } : undefined,
+        );
+
+        const upsert = <T extends { id: string }>(existing: T[], incoming: T[]): T[] => {
+          if (!bundle.delta) return incoming;
+          if (!incoming.length) return existing;
+          const map = new Map(existing.map((row) => [row.id, row]));
+          for (const row of incoming) map.set(row.id, row);
+          return Array.from(map.values());
+        };
+
         set({
-          products: bundle.products ?? [],
-          customers: bundle.customers ?? [],
-          orders: bundle.orders ?? [],
-          memories: bundle.memories ?? [],
-          conversations: bundle.conversations ?? [],
-          payments: bundle.payments ?? [],
-          inventoryEvents: bundle.inventoryEvents ?? [],
+          products: upsert(state.products, bundle.products ?? []),
+          customers: upsert(state.customers, bundle.customers ?? []),
+          orders: upsert(state.orders, bundle.orders ?? []),
+          memories: upsert(state.memories, bundle.memories ?? []),
+          conversations: upsert(state.conversations, bundle.conversations ?? []),
+          payments: upsert(state.payments, bundle.payments ?? []),
+          inventoryEvents: upsert(state.inventoryEvents, bundle.inventoryEvents ?? []),
+          lastSyncAt: bundle.syncedAt,
         });
         syncNotifications(set, get);
       },
@@ -1247,6 +1266,7 @@ export const useAppStore = create<SessionState>()(
           notifications: state.notifications,
           dismissedNotificationIds: state.dismissedNotificationIds,
           language: state.language,
+          lastSyncAt: state.lastSyncAt,
         };
       },
       onRehydrateStorage: () => (state, error) => {
