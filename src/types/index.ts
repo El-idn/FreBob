@@ -1,9 +1,20 @@
-export type LanguageCode = 'en' | 'pcm' | 'yo' | 'ha' | 'ig';
+import type { z } from 'zod';
+import type {
+  captureSourceSchema,
+  extractedFieldsSchema,
+  languageSchema,
+  orderStatusSchema,
+  paymentMethodSchema,
+  paymentStatusSchema,
+} from '@/src/contract/wire';
 
-export type PaymentStatus = 'unpaid' | 'partially_paid' | 'paid';
-export type OrderStatus = 'enquiry' | 'reserved' | 'confirmed' | 'cancelled' | 'fulfilled';
+export type LanguageCode = z.infer<typeof languageSchema>;
+export type PaymentStatus = z.infer<typeof paymentStatusSchema>;
+export type OrderStatus = z.infer<typeof orderStatusSchema>;
+export type PaymentMethod = z.infer<typeof paymentMethodSchema>;
+export type CaptureSource = z.infer<typeof captureSourceSchema>;
+export type ExtractedFields = z.infer<typeof extractedFieldsSchema>;
 export type ExtractionStatus = 'unconfirmed' | 'confirmed' | 'rejected';
-export type CaptureSource = 'whatsapp' | 'sms' | 'scanner' | 'manual' | 'voice';
 
 export type User = {
   id: string;
@@ -130,22 +141,6 @@ export type TourStep = {
   id: string;
   title: string;
   body: string;
-};
-
-export type ExtractedFields = {
-  eventType: string;
-  customerName: string;
-  productName: string;
-  variant?: string;
-  quantity: number;
-  unitPrice: number;
-  total: number;
-  amountPaid: number;
-  balance: number;
-  paymentStatus: PaymentStatus;
-  orderStatus: OrderStatus;
-  paymentMethod: 'cash' | 'transfer' | 'pos' | 'other';
-  uncertainFields: string[];
 };
 
 export type PendingExtraction = {

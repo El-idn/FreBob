@@ -37,6 +37,7 @@ import { EXPO_AUDIO_UNAVAILABLE, loadExpoAudio } from '@/src/lib/expoAudio';
 import { readAudioBase64 } from '@/src/lib/voiceCapture';
 import { colors, CHAT_PANEL_MAX, radii, spacing, typography } from '@/src/theme';
 import { useAppStore } from '@/src/store/appStore';
+import { useChatStore } from '@/src/store/chatStore';
 import { LANGUAGES } from '@/src/data/constants';
 import type { ChatMessage, LanguageCode } from '@/src/types';
 
@@ -72,13 +73,13 @@ const PROMPTS = [
 export default function AiAssistantScreen() {
   const { isLarge } = useBreakpoint();
   const insets = useSafeAreaInsets();
-  const messages = useAppStore((s) => s.chatMessages);
-  const threads = useAppStore((s) => s.chatThreads);
-  const activeThreadId = useAppStore((s) => s.activeThreadId);
-  const askChatbot = useAppStore((s) => s.askChatbot);
-  const newChatThread = useAppStore((s) => s.newChatThread);
-  const selectChatThread = useAppStore((s) => s.selectChatThread);
-  const deleteChatThread = useAppStore((s) => s.deleteChatThread);
+  const messages = useChatStore((s) => s.chatMessages);
+  const threads = useChatStore((s) => s.chatThreads);
+  const activeThreadId = useChatStore((s) => s.activeThreadId);
+  const askChatbot = useChatStore((s) => s.askChatbot);
+  const newChatThread = useChatStore((s) => s.newChatThread);
+  const selectChatThread = useChatStore((s) => s.selectChatThread);
+  const deleteChatThread = useChatStore((s) => s.deleteChatThread);
   const language = useAppStore((s) => s.language);
   const setLanguage = useAppStore((s) => s.setLanguage);
   const [text, setText] = useState('');

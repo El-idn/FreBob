@@ -1,11 +1,9 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Platform } from 'react-native';
 import { create } from 'zustand';
-import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
-import { DEMO_BUSINESS, DEMO_USER, SEED_CUSTOMERS, SEED_ORDERS, SEED_PRODUCTS, getSeedForCategory } from '@/src/data/seed';
-import { DEMO_MEMORIES, SEED_SYSTEM_NOTIFICATIONS, getDemoMemoriesForCategory } from '@/src/data/demoUi';
+import { createJSONStorage, persist } from 'zustand/middleware';
+import { getDemoMemoriesForCategory } from '@/src/data/demoUi';
+import { DEMO_BUSINESS, DEMO_USER, getSeedForCategory } from '@/src/data/seed';
 import { TOUR_STEP_COUNT } from '@/src/data/tour';
-import { apiAddProduct, apiApprove, apiCancelOrder, apiChat, apiCreateBusiness, apiFetchBusinessBundle, apiRecordPayment, apiReject, apiUpdateBusiness, apiUpdateProductStock, bindApiSession, isApiEnabled } from '@/src/lib/api';
+import { apiAddProduct, apiApprove, apiCancelOrder, apiCreateBusiness, apiFetchBusinessBundle, apiRecordPayment, apiReject, apiUpdateBusiness, apiUpdateProductStock, bindApiSession, isApiEnabled } from '@/src/lib/api';
 import { getAccessToken, signOutRemote } from '@/src/lib/auth';
 import { isToday, uid } from '@/src/lib/money';
 import { findLocalProductMatch } from '@/src/lib/productMatch';
@@ -13,8 +11,6 @@ import type {
   AppNotification,
   ApprovedConversation,
   Business,
-  ChatMessage,
-  ChatThread,
   Customer,
   InventoryEvent,
   LanguageCode,
@@ -26,14 +22,13 @@ import type {
   ScanRecord,
   User,
 } from '@/src/types';
-
-const WELCOME_MSG = (): ChatMessage => ({
-  id: uid('chat'),
-  role: 'assistant',
-  text: 'How far? Ask me about FreBob, today’s sales, who still dey owe you, or wetin dey low for stock.',
-  language: 'pcm',
-  createdAt: new Date().toISOString(),
-});
+import { bindChatSession, useChatStore } from './chatStore';
+import { persistStorage } from './persistStorage';
+import {
+  buildDerivedNotifications,
+  emptyOperationalState,
+  seedOperationalState,
+} from './storeHelpers';
 
 type OnboardingExtras = {
   starterProducts?: string;
@@ -51,37 +46,6 @@ export type PendingOnboardingDraft = {
   whatsappAccessEnabled: boolean;
 };
 
-/** Web SSR-safe storage — AsyncStorage touches `window` and breaks Expo web SSR. */
-const persistStorage: StateStorage =
-  Platform.OS === 'web'
-    ? {
-        getItem: (name) => {
-          if (typeof window === 'undefined') return null;
-          try {
-            return window.localStorage.getItem(name);
-          } catch {
-            return null;
-          }
-        },
-        setItem: (name, value) => {
-          if (typeof window === 'undefined') return;
-          try {
-            window.localStorage.setItem(name, value);
-          } catch {
-            /* ignore */
-          }
-        },
-        removeItem: (name) => {
-          if (typeof window === 'undefined') return;
-          try {
-            window.localStorage.removeItem(name);
-          } catch {
-            /* ignore */
-          }
-        },
-      }
-    : AsyncStorage;
-
 type SessionState = {
   hydrated: boolean;
   isAuthenticated: boolean;
@@ -96,9 +60,6 @@ type SessionState = {
   payments: Payment[];
   inventoryEvents: InventoryEvent[];
   pendingExtraction: PendingExtraction | null;
-  chatThreads: ChatThread[];
-  activeThreadId: string | null;
-  chatMessages: ChatMessage[];
   scans: ScanRecord[];
   memories: MemoryNote[];
   conversations: ApprovedConversation[];
@@ -175,17 +136,6 @@ type SessionState = {
   markAllNotificationsRead: () => void;
   dismissNotification: (id: string) => void;
   refreshNotifications: () => void;
-  askChatbot: (
-    question: string,
-    opts?: {
-      replyLanguage?: LanguageCode;
-      originalText?: string;
-      source?: 'text' | 'voice';
-    },
-  ) => Promise<void>;
-  newChatThread: () => void;
-  selectChatThread: (threadId: string) => void;
-  deleteChatThread: (threadId: string) => void;
   resetDemo: () => void;
 
   metrics: () => {
@@ -223,218 +173,6 @@ function captureSourceLabel(source: Order['source']): string {
   }
 }
 
-function buildDerivedNotifications(input: {
-  products?: Product[] | null;
-  customers?: Customer[] | null;
-  orders?: Order[] | null;
-  inventoryEvents?: InventoryEvent[] | null;
-  dismissed?: string[] | null;
-  previous?: AppNotification[] | null;
-}): AppNotification[] {
-  const products = input.products ?? [];
-  const customers = input.customers ?? [];
-  const orders = input.orders ?? [];
-  const inventoryEvents = input.inventoryEvents ?? [];
-  const previous = input.previous ?? [];
-  const now = new Date().toISOString();
-  const dismissed = new Set(input.dismissed ?? []);
-  const prevById = new Map(previous.map((n) => [n.id, n]));
-  const built: AppNotification[] = [];
-
-  for (const p of products.filter((x) => x.available <= x.lowStockThreshold)) {
-    built.push({
-      id: `ns_${p.id}`,
-      kind: 'inventory',
-      title: 'Low stock alert',
-      body: `${p.name} has ${p.available} left (threshold ${p.lowStockThreshold}).`,
-      read: false,
-      href: '/(app)/inventory',
-      createdAt: now,
-    });
-  }
-
-  for (const c of customers.filter((x) => x.balanceOwed > 0)) {
-    built.push({
-      id: `nb_${c.id}`,
-      kind: 'payment',
-      title: 'Outstanding balance',
-      body: `${c.name} still owes ₦${c.balanceOwed.toLocaleString('en-NG')}.`,
-      read: false,
-      href: `/(app)/customers/${c.id}`,
-      createdAt: now,
-    });
-  }
-
-  for (const o of orders.filter(
-    (x) => x.paymentStatus !== 'paid' && x.orderStatus !== 'cancelled',
-  ).slice(0, 5)) {
-    built.push({
-      id: `no_${o.id}`,
-      kind: 'order',
-      title: 'Unpaid / partial order',
-      body: `${o.customerName} — ₦${o.balance.toLocaleString('en-NG')} balance on ${o.items[0]?.productName ?? 'order'}.`,
-      read: false,
-      href: `/(app)/order/${o.id}`,
-      createdAt: o.createdAt,
-    });
-  }
-
-  const saleCutoff = Date.now() - 48 * 60 * 60 * 1000;
-  const recentSales = orders
-    .filter((o) => o.orderStatus !== 'cancelled' && new Date(o.createdAt).getTime() >= saleCutoff)
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .slice(0, 10);
-  for (const o of recentSales) {
-    const item = o.items[0];
-    const productBit = item
-      ? `${item.quantity}× ${item.productName}`
-      : 'order';
-    built.push({
-      id: `nsale_${o.id}`,
-      kind: 'order',
-      title: 'Sale recorded',
-      body: `${captureSourceLabel(o.source)} · ${productBit} · ₦${o.total.toLocaleString('en-NG')}`,
-      read: false,
-      href: `/(app)/order/${o.id}`,
-      createdAt: o.createdAt,
-    });
-  }
-
-  const unknownToday = orders.filter((o) => {
-    if (o.orderStatus === 'cancelled' || !isToday(o.createdAt)) return false;
-    const item = o.items[0];
-    if (!item) return false;
-    if (item.productId === 'unknown' || !item.productId) return true;
-    return !findLocalProductMatch(products, item.productName, item.variant);
-  });
-  if (unknownToday.length > 0) {
-    built.push({
-      id: 'ninv_unknown_today',
-      kind: 'inventory',
-      title: 'Update inventory',
-      body: `${unknownToday.length} sale${unknownToday.length === 1 ? '' : 's'} today used products FreBob could not match. Add or link them so stock stays accurate.`,
-      read: false,
-      href: '/(app)/inventory',
-      createdAt: now,
-    });
-  }
-
-  const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
-  const recentRestock = inventoryEvents.some(
-    (e) => e.type === 'restock' && new Date(e.createdAt).getTime() >= weekAgo,
-  );
-  if (products.length > 0 && !recentRestock) {
-    built.push({
-      id: 'ninv_weekly_check',
-      kind: 'inventory',
-      title: 'Confirm stock levels',
-      body: 'No stock updates in the last 7 days. Confirm quantities so reports stay accurate.',
-      read: false,
-      href: '/(app)/inventory',
-      createdAt: now,
-    });
-  }
-
-  for (const tip of SEED_SYSTEM_NOTIFICATIONS) {
-    built.push(tip);
-  }
-
-  return built
-    .filter((n) => !dismissed.has(n.id))
-    .map((n) => ({
-      ...n,
-      read: prevById.get(n.id)?.read ?? n.read,
-      createdAt: prevById.get(n.id)?.createdAt ?? n.createdAt,
-    }));
-}
-
-function seedState(category?: string) {
-  const seed = getSeedForCategory(category);
-  const welcome = WELCOME_MSG();
-  const threadId = uid('thread');
-  const products = seed.products.map((p) => ({ ...p }));
-  const customers = seed.customers.map((c) => ({ ...c }));
-  const orders = seed.orders.map((o) => ({ ...o }));
-  const memories = getDemoMemoriesForCategory(category);
-  const firstOrder = orders[0];
-  const firstProduct = products.find((p) => firstOrder?.items[0]?.productId === p.id) ?? products[1];
-  const seedInvEvent = firstOrder && firstProduct
-    ? {
-        id: 'inv_seed_1',
-        productId: firstProduct.id,
-        productName: firstProduct.name,
-        type: 'reserve' as const,
-        quantity: firstOrder.items[0]?.quantity ?? 1,
-        orderId: firstOrder.id,
-        createdAt: firstOrder.createdAt,
-      }
-    : null;
-  const inventoryEvents = seedInvEvent ? [seedInvEvent] : [];
-  const notifications = buildDerivedNotifications({
-    products,
-    customers,
-    orders,
-    inventoryEvents,
-    dismissed: [],
-    previous: [],
-  });
-
-  return {
-    products,
-    customers,
-    orders,
-    payments: [] as Payment[],
-    inventoryEvents,
-    pendingExtraction: null as PendingExtraction | null,
-    chatThreads: [
-      {
-        id: threadId,
-        title: 'New chat',
-        updatedAt: welcome.createdAt,
-        messages: [welcome],
-      },
-    ] as ChatThread[],
-    activeThreadId: threadId,
-    chatMessages: [welcome] as ChatMessage[],
-    scans: [
-      {
-        id: 'scan_seed_1',
-        title: 'Receipt — Alaba charger pack',
-        status: 'ready' as const,
-        createdAt: new Date(Date.now() - 3600_000).toISOString(),
-      },
-      {
-        id: 'scan_seed_2',
-        title: 'Invoice — Samsung accessories',
-        status: 'converted' as const,
-        createdAt: new Date(Date.now() - 86_400_000).toISOString(),
-      },
-    ],
-    memories,
-    conversations: [] as ApprovedConversation[],
-    notifications,
-    dismissedNotificationIds: [] as string[],
-  };
-}
-
-function emptyOperationalState() {
-  return {
-    products: [] as Product[],
-    customers: [] as Customer[],
-    orders: [] as Order[],
-    payments: [] as Payment[],
-    inventoryEvents: [] as InventoryEvent[],
-    memories: [] as MemoryNote[],
-    conversations: [] as ApprovedConversation[],
-    scans: [] as ScanRecord[],
-    notifications: [] as AppNotification[],
-    dismissedNotificationIds: [] as string[],
-    pendingExtraction: null as PendingExtraction | null,
-    chatMessages: [] as ChatMessage[],
-    chatThreads: [] as ChatThread[],
-    activeThreadId: null as string | null,
-  };
-}
 
 function syncNotifications(
   set: (partial: Partial<SessionState> | ((s: SessionState) => Partial<SessionState>)) => void,
@@ -466,6 +204,7 @@ export const useAppStore = create<SessionState>()(
       language: 'en',
       pendingOnboardingDraft: null,
       ...emptyOperationalState(),
+            // chat reset via useChatStore below
 
       setHydrated: (value) => set({ hydrated: value }),
       setPendingOnboardingDraft: (draft) => set({ pendingOnboardingDraft: draft }),
@@ -495,6 +234,7 @@ export const useAppStore = create<SessionState>()(
             business,
             ...emptyOperationalState(),
           });
+          useChatStore.getState().resetChat('empty');
           return;
         }
         set({
@@ -505,9 +245,11 @@ export const useAppStore = create<SessionState>()(
           business: null,
           ...emptyOperationalState(),
         });
+        useChatStore.getState().resetChat('empty');
       },
 
-      clearAuthLocal: () =>
+      clearAuthLocal: () => {
+        useChatStore.getState().resetChat('empty');
         set({
           isAuthenticated: false,
           hasOnboarded: false,
@@ -517,7 +259,8 @@ export const useAppStore = create<SessionState>()(
           business: null,
           pendingExtraction: null,
           pendingOnboardingDraft: null,
-        }),
+        });
+      },
 
       signIn: (email, name, opts) =>
         set({
@@ -531,7 +274,7 @@ export const useAppStore = create<SessionState>()(
         }),
 
       enterDemo: () => {
-        const seeded = seedState();
+        const seeded = seedOperationalState();
         set({
           isAuthenticated: true,
           hasOnboarded: true,
@@ -541,6 +284,7 @@ export const useAppStore = create<SessionState>()(
           language: 'en',
           ...seeded,
         });
+        useChatStore.getState().resetChat('seeded');
         if (isApiEnabled()) {
           void get()
             .syncFromApi()
@@ -550,7 +294,8 @@ export const useAppStore = create<SessionState>()(
         }
       },
 
-      exitDemo: () =>
+      exitDemo: () => {
+        useChatStore.getState().resetChat('empty');
         set({
           demoMode: false,
           isAuthenticated: false,
@@ -559,7 +304,8 @@ export const useAppStore = create<SessionState>()(
           business: null,
           pendingExtraction: null,
           tourStep: null,
-        }),
+        });
+      },
 
       startTour: () => set({ tourStep: 0 }),
       nextTourStep: () =>
@@ -572,6 +318,7 @@ export const useAppStore = create<SessionState>()(
 
       signOut: () => {
         void signOutRemote();
+        useChatStore.getState().resetChat('empty');
         set({
           isAuthenticated: false,
           hasOnboarded: false,
@@ -1422,163 +1169,12 @@ export const useAppStore = create<SessionState>()(
 
       refreshNotifications: () => syncNotifications(set, get),
 
-      askChatbot: async (question, opts) => {
-        const state = get();
-        const replyLang = opts?.replyLanguage ?? state.language;
-        const source = opts?.source ?? 'text';
-        const originalText = opts?.originalText?.trim() || undefined;
-
-        if (opts?.replyLanguage && opts.replyLanguage !== state.language) {
-          set({
-            language: opts.replyLanguage,
-            business: state.business
-              ? { ...state.business, preferredLanguage: opts.replyLanguage }
-              : state.business,
-          });
-        }
-
-        const userMsg: ChatMessage = {
-          id: uid('chat'),
-          role: 'user',
-          text: question,
-          language: replyLang,
-          originalText:
-            source === 'voice' &&
-            originalText &&
-            originalText.toLowerCase() !== question.trim().toLowerCase()
-              ? originalText
-              : undefined,
-          source,
-          createdAt: new Date().toISOString(),
-        };
-
-        const appendPair = (botMsg: ChatMessage) => {
-          const current = get();
-          const nextMessages = [...current.chatMessages, userMsg, botMsg];
-          const title =
-            current.chatMessages.filter((m) => m.role === 'user').length === 0
-              ? question.slice(0, 42)
-              : undefined;
-          set({
-            chatMessages: nextMessages,
-            chatThreads: current.chatThreads.map((t) =>
-              t.id === current.activeThreadId
-                ? {
-                    ...t,
-                    title: title || t.title,
-                    updatedAt: botMsg.createdAt,
-                    messages: nextMessages,
-                  }
-                : t,
-            ),
-          });
-        };
-
-        const token = await getAccessToken();
-        // Demo uses X-Demo-Mode; signed-in users use Bearer. Both hit Gemini via API.
-        const useRemote = isApiEnabled() && (state.demoMode || Boolean(token));
-
-        if (useRemote) {
-          try {
-            const answer = await apiChat(question, replyLang);
-            appendPair({
-              id: uid('chat'),
-              role: 'assistant',
-              text: answer.text,
-              language: replyLang,
-              evidence: answer.evidence,
-              createdAt: new Date().toISOString(),
-            });
-            return;
-          } catch (err) {
-            appendPair({
-              id: uid('chat'),
-              role: 'assistant',
-              text:
-                err instanceof Error
-                  ? `I could not reach FreBob API: ${err.message}`
-                  : 'I could not reach FreBob API right now.',
-              language: replyLang,
-              evidence: 'API error',
-              createdAt: new Date().toISOString(),
-            });
-            return;
-          }
-        }
-
-        appendPair({
-          id: uid('chat'),
-          role: 'assistant',
-          text:
-            replyLang === 'pcm'
-              ? 'Set EXPO_PUBLIC_API_URL so Bob fit use Gemini on your approved business data. No hardcoded answer dey here.'
-              : 'Connect FreBob API (EXPO_PUBLIC_API_URL) so Bob can generate answers with Gemini from your approved business data. Hardcoded replies are disabled.',
-          language: replyLang,
-          evidence: 'API not configured',
-          createdAt: new Date().toISOString(),
-        });
-      },
-
-      newChatThread: () => {
-        const welcome = WELCOME_MSG();
-        const id = uid('thread');
-        const thread: ChatThread = {
-          id,
-          title: 'New chat',
-          updatedAt: welcome.createdAt,
-          messages: [welcome],
-        };
-        set((state) => ({
-          chatThreads: [thread, ...state.chatThreads],
-          activeThreadId: id,
-          chatMessages: [welcome],
-        }));
-      },
-
-      selectChatThread: (threadId) => {
-        const thread = get().chatThreads.find((t) => t.id === threadId);
-        if (!thread) return;
-        set({
-          activeThreadId: threadId,
-          chatMessages: thread.messages,
-        });
-      },
-
-      deleteChatThread: (threadId) => {
-        const state = get();
-        const remaining = state.chatThreads.filter((t) => t.id !== threadId);
-        if (remaining.length === 0) {
-          const welcome = WELCOME_MSG();
-          const id = uid('thread');
-          set({
-            chatThreads: [
-              {
-                id,
-                title: 'New chat',
-                updatedAt: welcome.createdAt,
-                messages: [welcome],
-              },
-            ],
-            activeThreadId: id,
-            chatMessages: [welcome],
-          });
-          return;
-        }
-        const switching = state.activeThreadId === threadId;
-        const next = remaining[0]!;
-        set({
-          chatThreads: remaining,
-          ...(switching
-            ? { activeThreadId: next.id, chatMessages: next.messages }
-            : {}),
-        });
-      },
 
       resetDemo: () => {
         const current = get();
         const cat = current.business?.category;
         set({
-          ...seedState(cat),
+          ...seedOperationalState(cat),
           business: current.business ?? DEMO_BUSINESS,
           user: current.user ?? DEMO_USER,
           language: current.language,
@@ -1587,6 +1183,7 @@ export const useAppStore = create<SessionState>()(
           demoMode: current.demoMode,
           tourStep: null,
         });
+        useChatStore.getState().resetChat('seeded');
       },
 
       metrics: () => {
@@ -1644,9 +1241,6 @@ export const useAppStore = create<SessionState>()(
           orders: state.orders,
           payments: state.payments,
           inventoryEvents: state.inventoryEvents,
-          chatMessages: state.chatMessages,
-          chatThreads: state.chatThreads,
-          activeThreadId: state.activeThreadId,
           scans: state.scans,
           memories: state.memories,
           conversations: state.conversations,
@@ -1677,3 +1271,27 @@ bindApiSession(() => {
   const { demoMode, business } = useAppStore.getState();
   return { demoMode, businessId: business?.id ?? null };
 });
+
+bindChatSession(() => {
+  const s = useAppStore.getState();
+  return {
+    language: s.language,
+    demoMode: s.demoMode,
+    business: s.business,
+    setReplyLanguage: (language) => {
+      const cur = useAppStore.getState();
+      useAppStore.setState({
+        language,
+        business: cur.business
+          ? { ...cur.business, preferredLanguage: language }
+          : cur.business,
+      });
+    },
+  };
+});
+
+/** Facade so existing screens can keep using useAppStore for chat. */
+export function useAppStoreChat() {
+  return useChatStore();
+}
+
