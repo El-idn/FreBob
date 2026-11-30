@@ -32,7 +32,7 @@ npx expo start --clear
 
 Do **not** commit `.env`. Store builds use Render URLs from [`eas.json`](./eas.json).
 
-**Free Render cold starts:** the production API may sleep after idle. The app uses a 90s timeout and one retry. For heavy Ask Bob testing, use `use:local` with `server` `npm run dev`. Wake Render with `/v1/health` before demos. CI runs `npm run typecheck` on PRs.
+**Free Render cold starts:** the production API may sleep after idle. The app uses a 90s timeout and one retry. For heavy Ask Bob testing, use `use:local` with `server` `npm run dev`. Before investor demos: `npm run wake:render` (or hit `/v1/health`). Full script: [`DEMO.md`](./DEMO.md). CI runs `npm run typecheck` on PRs.
 
 ## Real account flow
 

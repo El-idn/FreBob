@@ -207,6 +207,13 @@ export function AuthForm({ mode }: { mode: Mode }) {
               ? 'Sign up with email and password to manage your business securely.'
               : 'Sign in with your FreBob email and password.'}
           </Text>
+          {isApiEnabled() &&
+          (process.env.EXPO_PUBLIC_API_URL ?? '').includes('onrender.com') ? (
+            <Text style={styles.coldHint}>
+              Production API may take up to a minute to wake after idle — run{' '}
+              <Text style={styles.coldHintStrong}>npm run wake:render</Text> before demos.
+            </Text>
+          ) : null}
 
           {uiPreview ? (
             <View style={styles.previewBox}>
@@ -289,12 +296,19 @@ export function AuthForm({ mode }: { mode: Mode }) {
           {error && !info ? <Text style={styles.err}>{error}</Text> : null}
 
           <Button
-            title={isSignup ? 'Create account' : 'Sign in'}
+            title={
+              loading
+                ? isSignup
+                  ? 'Creating…'
+                  : 'Signing in…'
+                : isSignup
+                  ? 'Create account'
+                  : 'Sign in'
+            }
             disabled={loading}
             onPress={submit}
           />
 
-          {/* Explore Demo — temporarily hidden so Create account stays front-and-center
           <View style={styles.divider}>
             <View style={styles.line} />
             <Text style={styles.or}>or</Text>
@@ -304,15 +318,15 @@ export function AuthForm({ mode }: { mode: Mode }) {
           <Button
             title="Explore Demo"
             variant="secondary"
+            disabled={loading}
             onPress={() => {
               enterDemo();
               router.replace('/(app)/dashboard');
             }}
           />
           <Text style={styles.demoHint}>
-            Try FreBob with a sample Nigerian business — no account required.
+            Sample business on this device — good offline rehearsal before a live demo.
           </Text>
-          */}
         </Animated.View>
 
         <View style={styles.switchRow}>
@@ -367,6 +381,17 @@ const styles = StyleSheet.create({
     letterSpacing: -0.4,
   },
   sub: { ...typography.body, color: colors.textMuted },
+  coldHint: {
+    ...typography.caption,
+    color: colors.textMuted,
+    backgroundColor: 'rgba(75, 31, 166, 0.06)',
+    borderRadius: radii.sm,
+    padding: spacing.sm,
+    borderWidth: 1,
+    borderColor: 'rgba(75, 31, 166, 0.14)',
+    lineHeight: 18,
+  },
+  coldHintStrong: { fontWeight: '800', color: colors.primary },
   previewBox: {
     gap: spacing.sm,
     padding: spacing.md,
